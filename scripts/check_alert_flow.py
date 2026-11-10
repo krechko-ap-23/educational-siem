@@ -165,6 +165,95 @@ with SessionLocal() as db:
     assert set(alert["evidence_ids"]) == set(event_ids)
 
     print("OK: оповещение содержит все пять отправленных событий.")
+
+    from urllib.parse import urlencode
+
+    def check_alerts(label, expected_ids, **filters):
+        records = call("GET", "/alerts?" + urlencode(filters))
+        actual = [record["id"] for record in records]
+        assert actual == expected_ids, (
+            f"{label}: expected {expected_ids}, got {actual}"
+        )
+        print("OK:", label)
+
+    expected = [alert["id"]]
+
+    check_alerts(
+        "фильтр сервера", expected,
+        server_id=server_id,
+    )
+    check_alerts(
+        "все фильтры и точные границы времени", expected,
+        server_id=server_id,
+        rule_id="ssh_failed_login_v1",
+        src_ip="192.0.2.101",
+        synthetic="true",
+        created_from=alert["created_at"],
+        created_to=alert["created_at"],
+    )
+    check_alerts(
+        "другой сервер", [],
+        server_id=str(uuid4()),
+    )
+    check_alerts(
+        "другое правило", [],
+        server_id=server_id, rule_id="nonexistent-test-rule",
+    )
+    check_alerts(
+        "другой IP", [],
+        server_id=server_id, src_ip="192.0.2.102",
+    )
+    check_alerts(
+        "исключение учебных оповещений", [],
+        server_id=server_id, synthetic="false",
+    )
+    check_alerts(
+        "страница с одним оповещением", expected,
+        server_id=server_id, limit=1, offset=0,
+    )
+    check_alerts(
+        "следующая страница пуста", [],
+        server_id=server_id, limit=1, offset=1,
+    )
+
+    created_at = datetime.fromisoformat(
+        alert["created_at"].replace("Z", "+00:00")
+    )
+    check_alerts(
+        "нижняя граница исключает старое оповещение", [],
+        server_id=server_id,
+        created_from=(created_at + timedelta(seconds=1)).isoformat(),
+    )
+    check_alerts(
+        "верхняя граница исключает новое оповещение", [],
+        server_id=server_id,
+        created_to=(created_at - timedelta(seconds=1)).isoformat(),
+    )
+
+    invalid_filters = [
+        {"server_id": "invalid"},
+        {"src_ip": "not-an-ip"},
+        {"rule_id": ""},
+        {"synthetic": "invalid"},
+        {"created_from": "not-a-date"},
+        {"created_to": "2026-01-01T00:00:00"},
+        {
+            "created_from": (
+                created_at + timedelta(seconds=1)
+            ).isoformat(),
+            "created_to": created_at.isoformat(),
+        },
+        {"limit": 201},
+        {"offset": -1},
+    ]
+    for filters in invalid_filters:
+        call(
+            "GET", "/alerts?" + urlencode(filters),
+            expected=422,
+        )
+
+    print("OK: фильтры оповещений и валидация проверены.")
+
 finally:
     # В API нет DELETE /alerts. Удаляем через БД только
     # учебные оповещения сервера, созданного этим запуском.

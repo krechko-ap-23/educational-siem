@@ -2,7 +2,7 @@ import hashlib
 import secrets
 
 from pydantic import AwareDatetime
-from app.schemas import AgentTokenRead, Severity
+from app.schemas import AgentTokenRead, Severity, IPAddress
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -252,17 +252,47 @@ def issue_agent_token(
     tags=["alerts"],
 )
 def list_alerts(
+    server_id: UUID | None = Query(default=None),
+    rule_id: str | None = Query(
+        default=None, min_length=1, max_length=100
+    ),
+    src_ip: IPAddress | None = Query(default=None),
     synthetic: bool | None = Query(default=None),
+    created_from: AwareDatetime | None = Query(default=None),
+    created_to: AwareDatetime | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    if (
+        created_from is not None
+        and created_to is not None
+        and created_from > created_to
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="created_from must not be later than created_to",
+        )
+
     statement = select(Alert)
 
+    if server_id is not None:
+        statement = statement.where(Alert.server_id == server_id)
+
+    if rule_id is not None:
+        statement = statement.where(Alert.rule_id == rule_id)
+
+    if src_ip is not None:
+        statement = statement.where(Alert.src_ip == src_ip)
+
     if synthetic is not None:
-        statement = statement.where(
-            Alert.synthetic == synthetic
-        )
+        statement = statement.where(Alert.synthetic == synthetic)
+
+    if created_from is not None:
+        statement = statement.where(Alert.created_at >= created_from)
+
+    if created_to is not None:
+        statement = statement.where(Alert.created_at <= created_to)
 
     statement = (
         statement
