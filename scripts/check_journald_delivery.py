@@ -104,4 +104,3 @@ with tempfile.TemporaryDirectory(prefix="siem-delivery-") as directory:
 print("SUCCESS: journald event delivered over HTTPS.")
 print("Рабочий курсор не изменялся.")
 print("Метка тестового события:", identifier)
-
