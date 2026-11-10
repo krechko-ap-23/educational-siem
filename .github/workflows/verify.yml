@@ -1,0 +1,67 @@
+name: Verify SIEM
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    env:
+      COMPOSE_PROJECT_NAME: siem-ci
+      COMPOSE_FILE: docker-compose.verify.yml
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check Compose configuration
+        run: docker compose config --quiet
+
+      - name: Test journald collector
+        run: |
+          python -m unittest discover \
+            -s collectors/tests -p 'test_journald_once.py' -v
+
+      - name: Build API
+        run: docker compose build api
+
+      - name: Start verification database
+        run: docker compose up -d --wait db
+
+      - name: Check Python dependencies
+        run: docker compose run --rm api python -m pip check
+
+      - name: Apply migrations
+        run: docker compose run --rm api alembic upgrade head
+
+      - name: Check migration consistency
+        run: |
+          docker compose run --rm api alembic current
+          docker compose run --rm api alembic check
+
+      - name: Test correlation
+        run: |
+          docker compose run --rm \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api python -m unittest discover \
+            -s tests -p 'test_correlation.py' -v
+
+      - name: Show database logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=100 db
+
+      - name: Stop verification containers
+        if: always()
+        run: docker compose down
