@@ -153,6 +153,28 @@ try:
 
     print("OK: отключение, включение и валидация состояния агента.")
 
+    old_token = agent_token
+    rotated = call(
+        "POST", agent_path + "/token", admin_token,
+    )
+    agent_token = rotated["token"]
+
+    assert rotated["agent_id"] == agent["id"]
+    assert agent_token != old_token, "Токен не изменился"
+
+    call(
+        "POST", "/ingest/events", old_token,
+        body, expected=401,
+    )
+    accepted = call(
+        "POST", "/ingest/events", agent_token,
+        body, expected=200,
+    )
+    assert accepted["id"] == event["id"]
+
+    print("OK: старый токен отклонён, новый токен работает.")
+
+
 
     call(
         "POST", "/ingest/events", agent_token,
