@@ -1,6 +1,6 @@
 import argparse
 from ipaddress import ip_address
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import insert
@@ -48,12 +48,23 @@ ORDER BY window_end, anchor.id
 """)
 
 
-def run_training_rule():
+def run_training_rule(server_id: UUID | None = None):
     found = 0
     changed = 0
 
     with SessionLocal.begin() as db:
-        windows = db.execute(FIND_WINDOWS).mappings().all()
+        query = FIND_WINDOWS
+        parameters = {}
+
+        if server_id is not None:
+            query = text(
+                "SELECT * FROM ("
+                + FIND_WINDOWS.text
+                + ") AS candidate WHERE server_id = :server_id"
+            )
+            parameters["server_id"] = server_id
+
+        windows = db.execute(query, parameters).mappings().all()
 
         for window in windows:
             try:
@@ -112,8 +123,13 @@ def main():
         required=True,
         help="Обрабатывать только synthetic=true",
     )
-    parser.parse_args()
-    run_training_rule()
+    parser.add_argument(
+        "--server-id",
+        type=UUID,
+        help="Обрабатывать события только указанного сервера",
+    )
+    args = parser.parse_args()
+    run_training_rule(server_id=args.server_id)
 
 
 if __name__ == "__main__":

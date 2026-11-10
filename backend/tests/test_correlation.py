@@ -184,6 +184,35 @@ class CorrelationTests(unittest.TestCase):
             "Создано или обновлено оповещений: 0",
             output,
         )
+    def test_server_filter_excludes_other_server(self):
+        offsets = [
+            timedelta(seconds=n) for n in (0, 30, 60, 90, 120)
+        ]
+        self.add_events(offsets, server=0)
+        self.add_events(offsets, server=1)
+        self.db.flush()
+
+        with (
+            patch("app.correlate.SessionLocal") as sessions,
+            redirect_stdout(StringIO()),
+        ):
+            sessions.begin.return_value = nullcontext(self.db)
+            run_training_rule(server_id=self.servers[0].id)
+
+        self.db.expire_all()
+
+        alerts = self.db.scalars(
+            select(Alert).where(
+                Alert.server_id.in_([
+                    server.id for server in self.servers
+                ])
+            )
+        ).all()
+
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0].server_id, self.servers[0].id)
+        self.assertEqual(alerts[0].event_count, 5)
+        self.assertEqual(len(alerts[0].evidence_ids), 5)
 
 if __name__ == "__main__":
     unittest.main()
