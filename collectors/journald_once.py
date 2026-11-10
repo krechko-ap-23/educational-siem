@@ -4,6 +4,8 @@ import os
 import ssl
 import subprocess
 import tempfile
+import re
+from ipaddress import ip_address
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.request import (
@@ -50,6 +52,45 @@ def read_records(cursor):
         if line.strip()
     ]
 
+def authentication_fields(message):
+    training_prefix = "SIEM_TRAINING "
+    synthetic = message.startswith(training_prefix)
+    text = (
+        message[len(training_prefix):]
+        if synthetic
+        else message
+    )
+
+    match = re.fullmatch(
+        r"Failed password for "
+        r"(?:invalid user )?"
+        r"(?P<username>\S+) "
+        r"from (?P<src_ip>\S+) "
+        r"port (?P<port>\d+) ssh2",
+        text,
+    )
+
+    if match is None:
+        return {}
+
+    try:
+        source_ip = str(ip_address(match["src_ip"]))
+        source_port = int(match["port"])
+    except ValueError:
+        return {}
+
+    if not 1 <= source_port <= 65535:
+        return {}
+
+    return {
+        "event_type": "authentication_failure",
+        "service": "ssh",
+        "outcome": "failure",
+        "username": match["username"],
+        "src_ip": source_ip,
+        "src_port": source_port,
+        "synthetic": synthetic,
+    }
 
 def normalize(record):
     message = record.get("MESSAGE")
@@ -79,6 +120,7 @@ def normalize(record):
             "priority": priority,
             "pid": record.get("_PID"),
             "transport": record.get("_TRANSPORT"),
+            **authentication_fields(message),
         },
     }
 

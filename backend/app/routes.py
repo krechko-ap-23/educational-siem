@@ -10,11 +10,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.auth import require_admin
 from app.database import get_db
-from app.models import Agent, Event, Server
+from app.models import Agent,Alert, Event, Server
 from app.schemas import (
     AgentCreate,
     AgentPatch,
     AgentRead,
+    AlertRead,
     EventCreate,
     EventPatch,
     EventRead,
@@ -178,3 +179,41 @@ def issue_agent_token(
         "agent_id": agent.id,
         "token": token,
     }
+
+@router.get(
+    "/alerts",
+    response_model=list[AlertRead],
+    tags=["alerts"],
+)
+def list_alerts(
+    synthetic: bool | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    statement = select(Alert)
+
+    if synthetic is not None:
+        statement = statement.where(
+            Alert.synthetic == synthetic
+        )
+
+    statement = (
+        statement
+        .order_by(Alert.created_at.desc(), Alert.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return db.scalars(statement).all()
+
+
+@router.get(
+    "/alerts/{alert_id}",
+    response_model=AlertRead,
+    tags=["alerts"],
+)
+def read_alert(
+    alert_id: UUID,
+    db: Session = Depends(get_db),
+):
+    return get_record(db, Alert, alert_id)

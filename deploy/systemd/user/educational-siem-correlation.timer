@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Educational SIEM training correlation periodically
+
+[Timer]
+OnActiveSec=15s
+OnUnitInactiveSec=60s
+AccuracySec=1s
+Unit=educational-siem-correlation.service
+
+[Install]
+WantedBy=timers.target

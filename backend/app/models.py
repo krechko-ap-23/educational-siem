@@ -11,6 +11,7 @@ from sqlalchemy import (
     Text,
     func,
     text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -88,4 +89,49 @@ class Event(Base):
     message: Mapped[str] = mapped_column(Text)
     payload: Mapped[dict[str, Any]] = mapped_column(
         JSONB, default=dict, server_default="{}"
+    )
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+    __table_args__ = (
+        UniqueConstraint(
+            "rule_id",
+            "server_id",
+            "src_ip",
+            "synthetic",
+            "window_end",
+            name="uq_alerts_rule_window",
+        ),
+        CheckConstraint(
+            "event_count >= 1",
+            name="ck_alerts_event_count",
+        ),
+        CheckConstraint(
+            "window_start <= window_end",
+            name="ck_alerts_window_order",
+        ),
+        Index("ix_alerts_created_at", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, default=uuid4
+    )
+    rule_id: Mapped[str] = mapped_column(String(100))
+    server_id: Mapped[UUID] = mapped_column(
+        ForeignKey("servers.id", ondelete="RESTRICT")
+    )
+    src_ip: Mapped[str] = mapped_column(String(45))
+    synthetic: Mapped[bool] = mapped_column()
+    window_start: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True)
+    )
+    window_end: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True)
+    )
+    event_count: Mapped[int] = mapped_column()
+    evidence_ids: Mapped[list[str]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
     )

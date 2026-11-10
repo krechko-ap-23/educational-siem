@@ -120,3 +120,15 @@ class EventIngest(InputModel):
     source: Name
     message: Message
     payload: dict[str, Any] = Field(default_factory=dict)
+
+class AlertRead(OutputModel):
+    id: UUID
+    rule_id: str
+    server_id: UUID
+    src_ip: str
+    synthetic: bool
+    window_start: datetime
+    window_end: datetime
+    event_count: int
+    evidence_ids: list[UUID]
+    created_at: datetime

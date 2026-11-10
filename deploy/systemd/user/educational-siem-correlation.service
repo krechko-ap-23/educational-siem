@@ -1,0 +1,9 @@
+[Unit]
+Description=Educational SIEM training correlation
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/educational-siem
+ExecStart=/usr/bin/docker compose exec -T api python -m app.correlate --training
+UMask=0077
+TimeoutStartSec=120
