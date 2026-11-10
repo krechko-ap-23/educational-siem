@@ -1,7 +1,8 @@
 import hashlib
 import secrets
 
-from app.schemas import AgentTokenRead
+from pydantic import AwareDatetime
+from app.schemas import AgentTokenRead, Severity
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -49,7 +50,7 @@ def commit(db):
         ) from None
 
 
-def register_crud(resource, model, create_schema, patch_schema, read_schema):
+def register_crud(resource, model, create_schema, patch_schema, read_schema, *, include_list=True):
     resource_router = APIRouter(
         prefix=f"/{resource}",
         tags=[resource],
@@ -71,23 +72,24 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema):
         db.refresh(record)
         return record
 
-    @resource_router.get(
-        "",
-        response_model=list[read_schema],
-        name=f"list_{resource}",
-    )
-    def list_records(
-        limit: int = Query(default=50, ge=1, le=200),
-        offset: int = Query(default=0, ge=0),
-        db: Session = Depends(get_db),
-    ):
-        statement = (
-            select(model)
-            .order_by(model.id)
-            .offset(offset)
-            .limit(limit)
+    if include_list:
+        @resource_router.get(
+            "",
+            response_model=list[read_schema],
+            name=f"list_{resource}",
         )
-        return db.scalars(statement).all()
+        def list_records(
+            limit: int = Query(default=50, ge=1, le=200),
+            offset: int = Query(default=0, ge=0),
+            db: Session = Depends(get_db),
+        ):
+            statement = (
+                select(model)
+                .order_by(model.id)
+                .offset(offset)
+                .limit(limit)
+            )
+            return db.scalars(statement).all()
 
     @resource_router.get(
         "/{record_id}",
@@ -147,7 +149,71 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema):
 
 register_crud("servers", Server, ServerCreate, ServerPatch, ServerRead)
 register_crud("agents", Agent, AgentCreate, AgentPatch, AgentRead)
-register_crud("events", Event, EventCreate, EventPatch, EventRead)
+register_crud(
+    "events", Event, EventCreate, EventPatch, EventRead,
+    include_list=False,
+)
+
+
+@router.get(
+    "/events",
+    response_model=list[EventRead],
+    tags=["events"],
+    name="list_events",
+)
+def list_events(
+    server_id: UUID | None = Query(default=None),
+    agent_id: UUID | None = Query(default=None),
+    severity: Severity | None = Query(default=None),
+    source: str | None = Query(
+        default=None, min_length=1, max_length=100
+    ),
+    occurred_from: AwareDatetime | None = Query(default=None),
+    occurred_to: AwareDatetime | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    if (
+        occurred_from is not None
+        and occurred_to is not None
+        and occurred_from > occurred_to
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="occurred_from must not be later than occurred_to",
+        )
+
+    statement = select(Event)
+
+    if server_id is not None:
+        statement = statement.join(
+            Agent, Agent.id == Event.agent_id
+        ).where(Agent.server_id == server_id)
+
+    if agent_id is not None:
+        statement = statement.where(Event.agent_id == agent_id)
+
+    if severity is not None:
+        statement = statement.where(Event.severity == severity)
+
+    if source is not None:
+        statement = statement.where(Event.source == source)
+
+    if occurred_from is not None:
+        statement = statement.where(Event.occurred_at >= occurred_from)
+
+    if occurred_to is not None:
+        statement = statement.where(Event.occurred_at <= occurred_to)
+
+    statement = (
+        statement
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return db.scalars(statement).all()
+
 
 @router.post(
     "/agents/{agent_id}/token",
