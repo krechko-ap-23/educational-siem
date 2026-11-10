@@ -10,6 +10,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    StrictBool,
 )
 
 
@@ -66,6 +67,7 @@ class AgentCreate(InputModel):
 
 
 class AgentPatch(InputModel):
+    is_active: StrictBool | None = None
     server_id: UUID | None = None
     name: Name | None = None
     version: Version | None = None
@@ -73,6 +75,7 @@ class AgentPatch(InputModel):
 
 
 class AgentRead(OutputModel):
+    is_active: bool
     id: UUID
     server_id: UUID
     name: str

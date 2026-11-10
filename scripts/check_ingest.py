@@ -110,6 +110,50 @@ try:
     )
     assert repeated["id"] == event["id"], "Повтор создал другой ID"
 
+    agent_path = f"/agents/{agent['id']}"
+
+    disabled = call(
+        "PATCH", agent_path, admin_token,
+        {"is_active": False},
+    )
+    assert disabled["is_active"] is False
+
+    fetched = call("GET", agent_path, admin_token)
+    assert fetched["is_active"] is False
+
+    call(
+        "POST", "/ingest/events", agent_token,
+        body, expected=401,
+    )
+    call(
+        "POST", agent_path + "/token", admin_token,
+        expected=409,
+    )
+
+    enabled = call(
+        "PATCH", agent_path, admin_token,
+        {"is_active": True},
+    )
+    assert enabled["is_active"] is True
+
+    restored = call(
+        "POST", "/ingest/events", agent_token,
+        body, expected=200,
+    )
+    assert restored["id"] == event["id"]
+
+    for invalid in (None, "false", 0):
+        call(
+            "PATCH", agent_path, admin_token,
+            {"is_active": invalid}, expected=422,
+        )
+
+    fetched = call("GET", agent_path, admin_token)
+    assert fetched["is_active"] is True
+
+    print("OK: отключение, включение и валидация состояния агента.")
+
+
     call(
         "POST", "/ingest/events", agent_token,
         {**body, "message": "Changed message"},
