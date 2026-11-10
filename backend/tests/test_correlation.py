@@ -5,7 +5,14 @@ from uuid import uuid4
 from app.correlate import FIND_WINDOWS
 from app.database import SessionLocal
 from app.models import Agent, Event, Server
+from contextlib import nullcontext, redirect_stdout
+from io import StringIO
+from unittest.mock import patch
 
+from sqlalchemy import select, text
+
+from app.correlate import run_training_rule
+from app.models import Alert
 
 class CorrelationTests(unittest.TestCase):
     def setUp(self):
@@ -102,7 +109,81 @@ class CorrelationTests(unittest.TestCase):
             timedelta(seconds=n) for n in (0, 10, 20, 30, 40)
         ], synthetic=False)
         self.assertEqual(self.windows(), [])
+    def test_late_event_updates_existing_alert(self):
+        self.add_events([
+            timedelta(seconds=n) for n in (0, 30, 60, 90, 120)
+        ])
+        self.db.flush()
 
+        scoped_query = text(
+            "SELECT * FROM ("
+            + FIND_WINDOWS.text
+            + ") AS candidate "
+            "WHERE server_id = :test_server_id"
+        ).bindparams(test_server_id=self.servers[0].id)
+
+        def run_rule():
+            output = StringIO()
+            with (
+                patch(
+                    "app.correlate.FIND_WINDOWS",
+                    scoped_query,
+                ),
+                patch("app.correlate.SessionLocal") as sessions,
+                redirect_stdout(output),
+            ):
+                sessions.begin.return_value = nullcontext(self.db)
+                run_training_rule()
+            return output.getvalue()
+
+        run_rule()
+
+        window_end = datetime(
+            2026, 1, 1, tzinfo=timezone.utc
+        ) + timedelta(seconds=120)
+
+        def original_alert():
+            return self.db.scalar(
+                select(Alert).where(
+                    Alert.server_id == self.servers[0].id,
+                    Alert.rule_id == "ssh_failed_login_v1",
+                    Alert.window_end == window_end,
+                    Alert.synthetic.is_(True),
+                )
+            )
+
+        alert = original_alert()
+        self.assertIsNotNone(alert)
+        original_id = alert.id
+        self.assertEqual(alert.event_count, 5)
+
+        self.add_events([timedelta(seconds=1)])
+        self.db.flush()
+
+        late_event_id = self.db.scalar(
+            select(Event.id).where(
+                Event.agent_id == self.agents[0].id,
+                Event.occurred_at == datetime(
+                    2026, 1, 1, tzinfo=timezone.utc
+                ) + timedelta(seconds=1),
+            )
+        )
+        self.assertIsNotNone(late_event_id)
+
+        run_rule()
+        self.db.expire_all()
+
+        updated = original_alert()
+        self.assertEqual(updated.id, original_id)
+        self.assertEqual(updated.event_count, 6)
+        self.assertEqual(len(updated.evidence_ids), 6)
+        self.assertIn(str(late_event_id), updated.evidence_ids)
+
+        output = run_rule()
+        self.assertIn(
+            "Создано или обновлено оповещений: 0",
+            output,
+        )
 
 if __name__ == "__main__":
     unittest.main()
