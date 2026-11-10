@@ -165,3 +165,56 @@ docker compose run --rm --no-deps \
 ```
 
 Для этих проверок БД должна работать, а миграции должны быть применены. Перед проверкой изменений приложения пересоберите образ API.
+
+
+## Проверка миграций в отдельной БД
+
+`docker-compose.verify.yml` запускает отдельную PostgreSQL без опубликованных портов и без прокси. Пароль в этом файле предназначен только для временной проверки.
+
+В одном терминале задайте уникальное имя проекта:
+
+```bash
+VERIFY_PROJECT="siem-fresh-$(date +%Y%m%d%H%M%S)"
+```
+
+Соберите API и запустите проверочную БД:
+
+```bash
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml build api
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml up -d --wait db
+```
+
+Перед миграциями убедитесь, что таблиц нет:
+
+```bash
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml exec -T db \
+  psql -U siem_verify -d siem_verify \
+  -c "SELECT tablename FROM pg_tables WHERE schemaname = 'public';"
+```
+
+Ожидается `(0 rows)`. Затем примените и проверьте миграции:
+
+```bash
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml run --rm api alembic upgrade head
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml run --rm api alembic current
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml run --rm api alembic check
+```
+
+Запустите тесты корреляции:
+
+```bash
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml run --rm \
+  -v "$PWD/backend/tests:/app/tests:ro" \
+  api python -m unittest discover \
+  -s tests -p 'test_correlation.py' -v
+```
+
+После проверки остановите БД:
+
+```bash
+docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml stop db
+```
+
+Остановка сохраняет проверочный volume. Каждый новый уникальный проект создаёт отдельный volume. Рабочий проект и CA Caddy эта проверка не изменяет.
+
+При ошибке любой команды остановитесь и выясните причину.

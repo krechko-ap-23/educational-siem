@@ -1,0 +1,27 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: siem_verify
+      POSTGRES_USER: siem_verify
+      POSTGRES_PASSWORD: temporary_verification_only
+    volumes:
+      - verify_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://siem_verify:temporary_verification_only@db:5432/siem_verify
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  verify_postgres_data:
