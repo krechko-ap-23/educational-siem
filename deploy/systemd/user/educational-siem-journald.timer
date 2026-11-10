@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Educational SIEM collector periodically
+
+[Timer]
+OnActiveSec=10s
+OnUnitInactiveSec=30s
+AccuracySec=1s
+Unit=educational-siem-journald.service
+
+[Install]
+WantedBy=timers.target

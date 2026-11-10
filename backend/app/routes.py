@@ -1,0 +1,180 @@
+import hashlib
+import secrets
+
+from app.schemas import AgentTokenRead
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+from app.auth import require_admin
+from app.database import get_db
+from app.models import Agent, Event, Server
+from app.schemas import (
+    AgentCreate,
+    AgentPatch,
+    AgentRead,
+    EventCreate,
+    EventPatch,
+    EventRead,
+    ServerCreate,
+    ServerPatch,
+    ServerRead,
+)
+
+
+router = APIRouter(dependencies=[Depends(require_admin)])
+
+
+def get_record(db, model, record_id):
+    record = db.get(model, record_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Record not found")
+    return record
+
+
+def commit(db):
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Database constraint conflict: duplicate value, "
+                "missing parent, or record is still referenced"
+            ),
+        ) from None
+
+
+def register_crud(resource, model, create_schema, patch_schema, read_schema):
+    resource_router = APIRouter(
+        prefix=f"/{resource}",
+        tags=[resource],
+    )
+
+    @resource_router.post(
+        "",
+        response_model=read_schema,
+        status_code=201,
+        name=f"create_{resource}",
+    )
+    def create_record(
+        body: create_schema,
+        db: Session = Depends(get_db),
+    ):
+        record = model(**body.model_dump())
+        db.add(record)
+        commit(db)
+        db.refresh(record)
+        return record
+
+    @resource_router.get(
+        "",
+        response_model=list[read_schema],
+        name=f"list_{resource}",
+    )
+    def list_records(
+        limit: int = Query(default=50, ge=1, le=200),
+        offset: int = Query(default=0, ge=0),
+        db: Session = Depends(get_db),
+    ):
+        statement = (
+            select(model)
+            .order_by(model.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        return db.scalars(statement).all()
+
+    @resource_router.get(
+        "/{record_id}",
+        response_model=read_schema,
+        name=f"read_{resource}",
+    )
+    def read_record(
+        record_id: UUID,
+        db: Session = Depends(get_db),
+    ):
+        return get_record(db, model, record_id)
+
+    @resource_router.patch(
+        "/{record_id}",
+        response_model=read_schema,
+        name=f"update_{resource}",
+    )
+    def update_record(
+        record_id: UUID,
+        body: patch_schema,
+        db: Session = Depends(get_db),
+    ):
+        record = get_record(db, model, record_id)
+        changes = body.model_dump(exclude_unset=True)
+
+        for field, value in changes.items():
+            if value is None and not model.__table__.columns[field].nullable:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Field '{field}' must not be null",
+                )
+
+        for field, value in changes.items():
+            setattr(record, field, value)
+
+        commit(db)
+        db.refresh(record)
+        return record
+
+    @resource_router.delete(
+        "/{record_id}",
+        status_code=204,
+        response_class=Response,
+        name=f"delete_{resource}",
+    )
+    def delete_record(
+        record_id: UUID,
+        db: Session = Depends(get_db),
+    ):
+        record = get_record(db, model, record_id)
+        db.delete(record)
+        commit(db)
+        return Response(status_code=204)
+
+    router.include_router(resource_router)
+
+
+register_crud("servers", Server, ServerCreate, ServerPatch, ServerRead)
+register_crud("agents", Agent, AgentCreate, AgentPatch, AgentRead)
+register_crud("events", Event, EventCreate, EventPatch, EventRead)
+
+@router.post(
+    "/agents/{agent_id}/token",
+    response_model=AgentTokenRead,
+    tags=["agents"],
+)
+def issue_agent_token(
+    agent_id: UUID,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    agent = get_record(db, Agent, agent_id)
+
+    if not agent.is_active:
+        raise HTTPException(
+            status_code=409,
+            detail="Agent is disabled",
+        )
+
+    token = "siem_agent_" + secrets.token_urlsafe(32)
+    agent.token_hash = hashlib.sha256(
+        token.encode("utf-8")
+    ).hexdigest()
+
+    commit(db)
+
+    response.headers["Cache-Control"] = "no-store"
+    return {
+        "agent_id": agent.id,
+        "token": token,
+    }

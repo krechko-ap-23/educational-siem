@@ -1,0 +1,10 @@
+[Unit]
+Description=Educational SIEM journald collector
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/educational-siem
+ExecStart=/usr/bin/python3 %h/educational-siem/collectors/journald_once.py
+UMask=0077
+NoNewPrivileges=true
+TimeoutStartSec=120
