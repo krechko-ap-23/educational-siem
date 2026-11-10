@@ -138,7 +138,7 @@ docker compose up -d proxy
 docker compose run --rm --no-deps api python -m app.correlate --training --server-id UUID_СЕРВЕРА
 ```
 
-Замените `UUID_СЕРВЕРА` настоящим UUID. Без `--server-id` правило обрабатывает все подходящие учебные события. Фоновый запуск корреляции пока не настроен.
+Замените `UUID_СЕРВЕРА` настоящим UUID. Без `--server-id` правило обрабатывает все подходящие учебные события. Для периодического запуска предусмотрены пользовательские таймеры systemd, описанные ниже.
 
 ## Дополнительные проверки
 
@@ -218,3 +218,64 @@ docker compose -p "$VERIFY_PROJECT" -f docker-compose.verify.yml stop db
 Остановка сохраняет проверочный volume. Каждый новый уникальный проект создаёт отдельный volume. Рабочий проект и CA Caddy эта проверка не изменяет.
 
 При ошибке любой команды остановитесь и выясните причину.
+
+Для периодического запуска предусмотрены пользовательские таймеры systemd, описанные ниже.
+## Периодический запуск в WSL Ubuntu
+
+В `deploy/systemd/user/` находятся пользовательские сервисы и таймеры systemd:
+
+- `educational-siem-journald.timer`: первый запуск сборщика через 10 секунд после активации, следующие — через 30 секунд после завершения предыдущего запуска.
+- `educational-siem-correlation.timer`: первый запуск корреляции через 15 секунд, следующие — через 60 секунд после завершения предыдущего запуска.
+
+Корреляция запускается с `--training` и обрабатывает только подходящие учебные события с `synthetic=true`.
+
+Таймеры не запускают Docker, контейнеры или прокси. Для успешной работы нужны запущенные компоненты SIEM. Сборщик также требует локальную конфигурацию агента, курсор и сертификат CA.
+
+### Установка на новой машине
+
+Команды рассчитаны на проект в `~/educational-siem` и работающий пользовательский systemd:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp deploy/systemd/user/educational-siem-* ~/.config/systemd/user/
+systemctl --user daemon-reload
+```
+
+После настройки и проверки сборщика таймеры можно включить:
+
+```bash
+systemctl --user enable --now \
+  educational-siem-journald.timer \
+  educational-siem-correlation.timer
+```
+
+Это включает таймеры при старте пользовательского systemd. Само по себе это не обеспечивает запуск WSL при включении Windows.
+
+### Проверка состояния
+
+```bash
+systemctl --user list-timers --all --no-pager \
+  educational-siem-journald.timer \
+  educational-siem-correlation.timer
+
+systemctl --user show \
+  educational-siem-journald.service \
+  educational-siem-correlation.service \
+  -p Id -p Result -p ExecMainStatus
+```
+
+### Остановка расписания
+
+```bash
+systemctl --user disable --now \
+  educational-siem-journald.timer \
+  educational-siem-correlation.timer
+```
+
+Отключение таймеров предотвращает следующие запуски, но не прерывает уже выполняющийся сервис.
+
+Прокси запускается вручную:
+
+```bash
+docker compose up -d proxy
+```
