@@ -112,6 +112,10 @@ class Alert(Base):
             name="ck_alerts_window_order",
         ),
         Index("ix_alerts_created_at", "created_at"),
+        CheckConstraint(
+            "status IN ('new', 'in_progress', 'closed')",
+            name="ck_alerts_status",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -134,4 +138,9 @@ class Alert(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        server_default="new",
     )

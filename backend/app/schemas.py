@@ -135,3 +135,4 @@ class AlertRead(OutputModel):
     event_count: int
     evidence_ids: list[UUID]
     created_at: datetime
+    status: str
