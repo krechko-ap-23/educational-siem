@@ -82,6 +82,7 @@ def run_training_rule(server_id: UUID | None = None):
                 rule_id=RULE_ID,
                 server_id=window["server_id"],
                 src_ip=source_ip,
+                subject_key=f"ip:{source_ip}",
                 synthetic=True,
                 window_start=window["window_start"],
                 window_end=window["window_end"],

@@ -98,7 +98,7 @@ class Alert(Base):
         UniqueConstraint(
             "rule_id",
             "server_id",
-            "src_ip",
+            "subject_key",
             "synthetic",
             "window_end",
             name="uq_alerts_rule_window",
@@ -125,7 +125,12 @@ class Alert(Base):
     server_id: Mapped[UUID] = mapped_column(
         ForeignKey("servers.id", ondelete="RESTRICT")
     )
-    src_ip: Mapped[str] = mapped_column(String(45))
+    src_ip: Mapped[str | None] = mapped_column(
+        String(45), nullable=True
+    )
+    subject_key: Mapped[str] = mapped_column(
+        String(255), nullable=False
+    )
     synthetic: Mapped[bool] = mapped_column()
     window_start: Mapped[datetime] = mapped_column(
         DateTime(timezone=True)

@@ -128,7 +128,8 @@ class AlertRead(OutputModel):
     id: UUID
     rule_id: str
     server_id: UUID
-    src_ip: str
+    src_ip: str | None
+    subject_key: str
     synthetic: bool
     window_start: datetime
     window_end: datetime
