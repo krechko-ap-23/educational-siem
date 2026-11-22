@@ -188,6 +188,19 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 self.assertNotIn("test_new_one", second_page)
                 self.assertIn('href="/ui/alerts?page=1&amp;status=closed">Назад', second_page)
                 self.assertNotIn(">Далее</a>", second_page)
+                incident_link = re.search(
+                    r'href="(/ui/alerts/[0-9a-f-]+\?status=closed&amp;page=2)"',
+                    second_page,
+                )
+                self.assertIsNotNone(incident_link)
+                incident = asyncio.run(self.get(incident_link.group(1).replace("&amp;", "&"), token))
+                return_link = re.search(
+                    r'href="(/ui/alerts\?status=closed&amp;page=2)"', incident,
+                )
+                self.assertIsNotNone(return_link)
+                returned = asyncio.run(self.get(return_link.group(1).replace("&amp;", "&"), token))
+                self.assertIn("test_closed", returned)
+                self.assertIn("Страница 2", returned)
 
     async def get(self, url, token):
         target = urlsplit(url)

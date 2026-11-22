@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from math import ceil
 from time import monotonic
 from typing import Annotated, Literal
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -143,6 +143,15 @@ def overview(request: Request, db: Session = Depends(get_db)):
     )
 
 
+def alert_list_query(status: AlertStatusFilter | None, page: int) -> str:
+    params = {}
+    if status is not None:
+        params["status"] = status
+    if page > 1:
+        params["page"] = page
+    return f"?{urlencode(params)}" if params else ""
+
+
 @router.get("/alerts")
 def alerts_page(
     request: Request,
@@ -156,16 +165,18 @@ def alerts_page(
         return RedirectResponse("/ui/login", status_code=303)
 
     offset = (page - 1) * ALERTS_PAGE_SIZE
-    if offset > 2**63 - 1:
-        raise HTTPException(404, "Страница оповещений не найдена")
-
     statement = select(Alert).order_by(Alert.created_at.desc(), Alert.id.desc())
     if status is not None:
         statement = statement.where(Alert.status == status)
 
-    alerts = db.scalars(statement.offset(offset).limit(ALERTS_PAGE_SIZE + 1)).all()
+    alerts = []
+    if offset <= 2**63 - 1:
+        alerts = db.scalars(statement.offset(offset).limit(ALERTS_PAGE_SIZE + 1)).all()
     if page > 1 and not alerts:
-        raise HTTPException(404, "Страница оповещений не найдена")
+        total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
+        last_page = max(1, (total + ALERTS_PAGE_SIZE - 1) // ALERTS_PAGE_SIZE)
+        target_page = min(page - 1, last_page)
+        return RedirectResponse(f"/ui/alerts{alert_list_query(status, target_page)}", status_code=303)
 
     return templates.TemplateResponse(
         request=request,
@@ -175,6 +186,7 @@ def alerts_page(
             "alerts": alerts[:ALERTS_PAGE_SIZE],
             "selected_status": status,
             "page_number": page,
+            "filter_query": alert_list_query(status, page),
             "has_next_page": len(alerts) > ALERTS_PAGE_SIZE,
         },
         headers={"Cache-Control": "no-store"},
@@ -280,6 +292,7 @@ async def incident_status(
     request: Request,
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
 ):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
@@ -310,7 +323,7 @@ async def incident_status(
         raise HTTPException(422, "Недопустимый переход статуса")
 
     await run_in_threadpool(change_alert_status, db, alert_id, previous_status, new_status)
-    filter_query = f"?status={status}" if status else ""
+    filter_query = alert_list_query(status, page)
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
@@ -320,6 +333,7 @@ def incident_page(
     request: Request,
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
 ):
     settings()
 
@@ -401,7 +415,7 @@ def incident_page(
             "active_page": "alerts",
             "alert": alert,
             "evidence": evidence,
-            "filter_query": f"?status={status}" if status else "",
+            "filter_query": alert_list_query(status, page),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "csrf_token": status_csrf_token(token),
             "status_history": db.scalars(

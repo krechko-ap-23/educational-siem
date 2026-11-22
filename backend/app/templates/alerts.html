@@ -41,7 +41,7 @@
         {% for alert in alerts %}
         <tr>
             <td>{{ alert.created_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
-            <td><a href="/ui/alerts/{{ alert.id }}{% if selected_status %}?status={{ selected_status }}{% endif %}">{{ alert.rule_id }}</a></td>
+            <td><a href="/ui/alerts/{{ alert.id }}{{ filter_query }}">{{ alert.rule_id }}</a></td>
             <td>{{ alert.event_count }}</td>
             <td>{{ statuses.get(alert.status, alert.status) }}</td>
         </tr>
