@@ -53,4 +53,17 @@
 <p>Оповещений пока нет.</p>
 {% endif %}
 {% endif %}
+
+{% if page_number > 1 or has_next_page %}
+<nav aria-label="Страницы оповещений">
+    {% if page_number > 1 %}
+    <a href="/ui/alerts?page={{ page_number - 1 }}{% if selected_status %}&amp;status={{ selected_status }}{% endif %}">Назад</a>
+    {% endif %}
+    <span>Страница {{ page_number }}</span>
+    {% if has_next_page %}
+    <a href="/ui/alerts?page={{ page_number + 1 }}{% if selected_status %}&amp;status={{ selected_status }}{% endif %}">Далее</a>
+    {% endif %}
+</nav>
+{% endif %}
+
 {% endblock %}

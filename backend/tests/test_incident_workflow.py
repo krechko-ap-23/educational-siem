@@ -2,7 +2,7 @@ import asyncio
 import os
 import re
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import monotonic
 from unittest.mock import patch
 from urllib.parse import urlencode, urlsplit
@@ -166,6 +166,28 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 self.assertIn("test_closed", closed_alerts)
                 self.assertNotIn("test_new_one", closed_alerts)
                 self.assertNotIn("test_new_two", closed_alerts)
+
+                for number in range(20):
+                    db.add(Alert(
+                        rule_id=f"test_page_{number:02}", status="closed", server_id=uuid4(),
+                        subject_key="overview-test", synthetic=True,
+                        window_start=now, window_end=now, event_count=1,
+                        evidence_ids=[], created_at=now + timedelta(seconds=number + 1),
+                    ))
+                db.flush()
+
+                first_page = asyncio.run(self.get(closed_link.group(1), token))
+                self.assertEqual(len(set(re.findall(r"test_page_[0-9]{2}", first_page))), 20)
+                self.assertNotIn("test_closed", first_page)
+                next_page = re.search(r'href="(/ui/alerts\?page=2&amp;status=closed)">Далее', first_page)
+                self.assertIsNotNone(next_page)
+
+                second_page = asyncio.run(self.get(next_page.group(1).replace("&amp;", "&"), token))
+                self.assertIn("test_closed", second_page)
+                self.assertNotRegex(second_page, r"test_page_[0-9]{2}")
+                self.assertNotIn("test_new_one", second_page)
+                self.assertIn('href="/ui/alerts?page=1&amp;status=closed">Назад', second_page)
+                self.assertNotIn(">Далее</a>", second_page)
 
     async def get(self, url, token):
         target = urlsplit(url)

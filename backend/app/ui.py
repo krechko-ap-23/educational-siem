@@ -10,10 +10,10 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -27,6 +27,7 @@ COOKIE = "__Host-siem-session"
 SESSION_TTL = 3600
 LOGIN_WINDOW = 60
 LOGIN_LIMIT = 8
+ALERTS_PAGE_SIZE = 20
 AlertStatusFilter = Literal["new", "in_progress", "closed"]
 STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
@@ -147,27 +148,34 @@ def alerts_page(
     request: Request,
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
+    page: Annotated[int, Query(ge=1)] = 1,
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
-    statement = (
-        select(Alert)
-        .order_by(Alert.created_at.desc(), Alert.id.desc())
-        .limit(20)
-    )
+    offset = (page - 1) * ALERTS_PAGE_SIZE
+    if offset > 2**63 - 1:
+        raise HTTPException(404, "Страница оповещений не найдена")
+
+    statement = select(Alert).order_by(Alert.created_at.desc(), Alert.id.desc())
     if status is not None:
         statement = statement.where(Alert.status == status)
+
+    alerts = db.scalars(statement.offset(offset).limit(ALERTS_PAGE_SIZE + 1)).all()
+    if page > 1 and not alerts:
+        raise HTTPException(404, "Страница оповещений не найдена")
 
     return templates.TemplateResponse(
         request=request,
         name="alerts.html",
         context={
             "active_page": "alerts",
-            "alerts": db.scalars(statement).all(),
+            "alerts": alerts[:ALERTS_PAGE_SIZE],
             "selected_status": status,
+            "page_number": page,
+            "has_next_page": len(alerts) > ALERTS_PAGE_SIZE,
         },
         headers={"Cache-Control": "no-store"},
     )
