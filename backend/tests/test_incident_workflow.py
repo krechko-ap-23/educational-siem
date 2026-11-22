@@ -1,17 +1,19 @@
 import asyncio
 import os
+import re
 import unittest
 from datetime import datetime, timezone
 from time import monotonic
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from uuid import uuid4
 
 from fastapi import HTTPException, Request
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app.database import SessionLocal
+from app.database import SessionLocal, engine, get_db
+from app.main import app
 from app.models import Alert, AlertStatusHistory, Server
 from app.ui import COOKIE, incident_status, sessions, status_csrf_token
 
@@ -114,3 +116,80 @@ class IncidentWorkflowTest(unittest.TestCase):
         self.assertEqual(self.fetch_state(), ("in_progress", [
             ("new", "in_progress", "operator"),
         ]))
+
+
+
+class OverviewStatusFilterTest(unittest.TestCase):
+    def test_counts_link_to_a_list_filtered_by_current_status(self):
+        token = uuid4().hex
+        sessions[token] = monotonic() + 60
+        self.addCleanup(sessions.pop, token, None)
+        settings = patch.dict(os.environ, {
+            "SIEM_UI_ORIGIN": "https://localhost:9443",
+            "SIEM_UI_PASSWORD_HASH": "00" * 16 + ":" + "00" * 32,
+        })
+        settings.start()
+        self.addCleanup(settings.stop)
+
+        with SessionLocal() as db:
+            db.execute(text(
+                "CREATE TEMP TABLE alerts (LIKE public.alerts INCLUDING DEFAULTS) ON COMMIT DROP"
+            ))
+            db.execute(text(
+                "CREATE TEMP TABLE events (LIKE public.events INCLUDING DEFAULTS) ON COMMIT DROP"
+            ))
+            now = datetime.now(timezone.utc)
+            for rule, status in [
+                ("test_new_one", "new"),
+                ("test_new_two", "new"),
+                ("test_closed", "closed"),
+            ]:
+                db.add(Alert(
+                    rule_id=rule, status=status, server_id=uuid4(),
+                    subject_key="overview-test", synthetic=True,
+                    window_start=now, window_end=now, event_count=1,
+                    evidence_ids=[],
+                ))
+            db.flush()
+
+            with patch.dict(app.dependency_overrides, {get_db: lambda: db}):
+                overview = asyncio.run(self.get("/ui", token))
+                self.assertRegex(overview, r'href="/ui/alerts\?status=new">\s*Новые\s*<strong>2</strong>')
+                self.assertRegex(overview, r'href="/ui/alerts\?status=in_progress">\s*В работе\s*<strong>0</strong>')
+                closed_link = re.search(
+                    r'href="(/ui/alerts\?status=closed)">\s*Закрытые\s*<strong>1</strong>',
+                    overview,
+                )
+                self.assertIsNotNone(closed_link)
+
+                closed_alerts = asyncio.run(self.get(closed_link.group(1), token))
+                self.assertIn("test_closed", closed_alerts)
+                self.assertNotIn("test_new_one", closed_alerts)
+                self.assertNotIn("test_new_two", closed_alerts)
+
+    async def get(self, url, token):
+        target = urlsplit(url)
+        messages = []
+
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            messages.append(message)
+
+        await app({
+            "type": "http",
+            "method": "GET",
+            "scheme": "https",
+            "path": target.path,
+            "query_string": target.query.encode(),
+            "headers": [(b"cookie", f"{COOKIE}={token}".encode())],
+        }, receive, send)
+        self.assertEqual(messages[0]["status"], 200)
+        return b"".join(
+            message.get("body", b"") for message in messages[1:]
+        ).decode("utf-8")
+
+
+def tearDownModule():
+    engine.dispose()
