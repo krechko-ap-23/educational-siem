@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
-from app.models import Alert, AlertStatusHistory, Event
+from app.models import Agent, Alert, AlertStatusHistory, Event, Server
 
 router = APIRouter(prefix="/ui", include_in_schema=False)
 COOKIE = "__Host-siem-session"
@@ -394,6 +394,36 @@ def event_list_query(source: str, severity: EventSeverityFilter | None) -> str:
     if severity:
         params["severity"] = severity
     return f"?{urlencode(params)}" if params else ""
+
+
+@router.get("/sources")
+def sources_page(request: Request, db: Session = Depends(get_db)):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    statement = (
+        select(
+            Server.hostname,
+            Server.ip_address,
+            Agent.id.label("agent_id"),
+            Agent.name.label("agent_name"),
+            Agent.version,
+            Agent.is_active,
+            Agent.last_seen_at,
+        )
+        .select_from(Server)
+        .outerjoin(Agent, Agent.server_id == Server.id)
+        .order_by(Server.hostname, Agent.name, Agent.id)
+    )
+    rows = db.execute(statement).mappings().all()
+    return templates.TemplateResponse(
+        request=request,
+        name="sources.html",
+        context={"active_page": "sources", "sources": rows},
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/events")

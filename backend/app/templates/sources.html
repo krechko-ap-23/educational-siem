@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Источники{% endblock %}
+{% block page_title %}Источники{% endblock %}
+
+{% block content %}
+{% if sources %}
+<div class="alerts-table-scroll">
+<table class="alerts-table">
+    <thead>
+        <tr>
+            <th scope="col">Сервер</th>
+            <th scope="col">IP-адрес</th>
+            <th scope="col">Агент</th>
+            <th scope="col">Версия</th>
+            <th scope="col">Состояние агента</th>
+            <th scope="col">Последняя связь (UTC)</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for source in sources %}
+        <tr>
+            <th scope="row">{{ source.hostname }}</th>
+            <td>{{ source.ip_address or "—" }}</td>
+            {% if source.agent_id %}
+            <td>{{ source.agent_name }}</td>
+            <td>{{ source.version or "—" }}</td>
+            <td>{{ "Включён" if source.is_active else "Отключён" }}</td>
+            <td>
+                {% if source.last_seen_at %}
+                <time datetime="{{ source.last_seen_at.isoformat() }}">{{ source.last_seen_at.strftime("%d.%m.%Y %H:%M:%S") }}</time>
+                {% else %}
+                Связь не зарегистрирована
+                {% endif %}
+            </td>
+            {% else %}
+            <td colspan="4">Агент не зарегистрирован</td>
+            {% endif %}
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="alert-status-empty">Серверы ещё не зарегистрированы</p>
+{% endif %}
+{% endblock %}
