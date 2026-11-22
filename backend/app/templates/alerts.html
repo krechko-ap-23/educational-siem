@@ -4,6 +4,22 @@
 {% block page_title %}Оповещения{% endblock %}
 
 {% block content %}
+
+<nav aria-label="Фильтр по статусу">
+    <ul>
+        {% for value, label in [
+            (none, "Все"),
+            ("new", "Новые"),
+            ("in_progress", "В работе"),
+            ("closed", "Закрытые")
+        ] %}
+        <li>
+            <a href="/ui/alerts{% if value %}?status={{ value }}{% endif %}"
+               {% if selected_status == value %}aria-current="true"{% endif %}>{{ label }}</a>
+        </li>
+        {% endfor %}
+    </ul>
+</nav>
 {% if alerts %}
 <div class="alerts-table-scroll" tabindex="0" role="region" aria-label="Последние оповещения">
 <table class="alerts-table">

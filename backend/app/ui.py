@@ -10,6 +10,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from math import ceil
 from time import monotonic
+from typing import Literal
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -134,7 +135,11 @@ def overview(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/alerts")
-def alerts_page(request: Request, db: Session = Depends(get_db)):
+def alerts_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    status: Literal["new", "in_progress", "closed"] | None = None,
+):
     settings()
     token = request.cookies.get(COOKIE, "")
     if sessions.get(token, 0) <= monotonic():
@@ -145,12 +150,16 @@ def alerts_page(request: Request, db: Session = Depends(get_db)):
         .order_by(Alert.created_at.desc(), Alert.id.desc())
         .limit(20)
     )
+    if status is not None:
+        statement = statement.where(Alert.status == status)
+
     return templates.TemplateResponse(
         request=request,
         name="alerts.html",
         context={
             "active_page": "alerts",
             "alerts": db.scalars(statement).all(),
+            "selected_status": status,
         },
         headers={"Cache-Control": "no-store"},
     )
