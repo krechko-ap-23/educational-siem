@@ -1,6 +1,24 @@
 {% extends "base.html" %}
 
 {% block content %}
+
+<section aria-labelledby="overview-status-heading">
+    <h2 id="overview-status-heading">Оповещения по статусам за всё время</h2>
+    <ul>
+        {% for status, label in [
+            ("new", "Новые"),
+            ("in_progress", "В работе"),
+            ("closed", "Закрытые")
+        ] %}
+        <li>
+            <a href="/ui/alerts?status={{ status }}">
+                {{ label }} <strong>{{ status_counts.get(status, 0) }}</strong>
+            </a>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+
 <p>Последние 24 часа</p>
 <dl class="metrics">
     <div class="metric">

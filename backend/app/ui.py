@@ -123,6 +123,12 @@ def overview(request: Request, db: Session = Depends(get_db)):
         .scalar_subquery()
     )
     event_count, alert_count = db.execute(select(events, alerts)).one()
+    status_counts = {
+        status: count
+        for status, count in db.execute(
+            select(Alert.status, func.count()).group_by(Alert.status)
+        )
+    }
     return templates.TemplateResponse(
         request=request,
         name="overview.html",
@@ -130,6 +136,7 @@ def overview(request: Request, db: Session = Depends(get_db)):
             "active_page": "overview",
             "event_count": event_count,
             "alert_count": alert_count,
+            "status_counts": status_counts,
         },
         headers={"Cache-Control": "no-store"},
     )
