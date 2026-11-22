@@ -47,11 +47,14 @@ class IncidentWorkflowTest(unittest.TestCase):
             self.alert_id = alert.id
 
     def submit(self, previous="new", target="in_progress", **options):
-        body = urlencode({
+        fields = {
             "previous_status": previous,
             "new_status": target,
             "csrf_token": options.get("csrf", status_csrf_token(self.token)),
-        }).encode()
+        }
+        if "note" in options:
+            fields["closure_note"] = options["note"]
+        body = urlencode(fields).encode()
         headers = [
             (b"origin", options.get("origin", self.origin).encode()),
             (b"content-type", b"application/x-www-form-urlencoded"),
@@ -103,6 +106,24 @@ class IncidentWorkflowTest(unittest.TestCase):
             ("new", "in_progress", "operator"),
             ("in_progress", "closed", "operator"),
         ]))
+
+    def test_closure_note_is_validated_and_saved_in_history(self):
+        self.assert_rejected(422, note="Заметка до закрытия")
+        self.assertEqual(self.fetch_state(), ("new", []))
+        self.submit()
+        self.assert_rejected(422, "in_progress", "closed", note="я" * 501)
+        self.assertEqual(self.fetch_state(), ("in_progress", [
+            ("new", "in_progress", "operator"),
+        ]))
+        result = self.submit("in_progress", "closed", note="  Проверены пять событий 4625.  ")
+        self.assertEqual(result.status_code, 303)
+        with SessionLocal() as db:
+            note = db.scalar(
+                select(AlertStatusHistory.closure_note)
+                .where(AlertStatusHistory.alert_id == self.alert_id,
+                       AlertStatusHistory.new_status == "closed")
+            )
+            self.assertEqual(note, "Проверены пять событий 4625.")
 
     def test_history_cannot_be_modified_or_removed(self):
         self.submit()

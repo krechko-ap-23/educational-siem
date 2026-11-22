@@ -160,6 +160,10 @@ class AlertStatusHistory(Base):
             "(previous_status = 'in_progress' AND new_status = 'closed')",
             name="ck_alert_status_history_transition",
         ),
+        CheckConstraint(
+            "closure_note IS NULL OR new_status = 'closed'",
+            name="ck_alert_status_history_closure_note",
+        ),
         Index("ix_alert_status_history_alert_id_id", "alert_id", "id"),
     )
 
@@ -168,6 +172,7 @@ class AlertStatusHistory(Base):
     previous_status: Mapped[str] = mapped_column(String(16))
     new_status: Mapped[str] = mapped_column(String(16))
     actor: Mapped[str] = mapped_column(String(100))
+    closure_note: Mapped[str | None] = mapped_column(String(500))
     changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )

@@ -28,6 +28,7 @@ SESSION_TTL = 3600
 LOGIN_WINDOW = 60
 LOGIN_LIMIT = 8
 ALERTS_PAGE_SIZE = 20
+CLOSURE_NOTE_LIMIT = 500
 AlertStatusFilter = Literal["new", "in_progress", "closed"]
 STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
@@ -268,7 +269,11 @@ def status_csrf_token(session_token: str) -> str:
 
 
 def change_alert_status(
-    db: Session, alert_id: UUID, previous_status: str, new_status: str,
+    db: Session,
+    alert_id: UUID,
+    previous_status: str,
+    new_status: str,
+    closure_note: str | None,
 ) -> None:
     alert = db.scalar(select(Alert).where(Alert.id == alert_id).with_for_update())
     if alert is None:
@@ -282,6 +287,7 @@ def change_alert_status(
         previous_status=previous_status,
         new_status=new_status,
         actor="operator",
+        closure_note=closure_note,
     ))
     db.commit()
 
@@ -306,11 +312,11 @@ async def incident_status(
 
     body = bytearray()
     async for chunk in request.stream():
-        if len(body) + len(chunk) > 4096:
+        if len(body) + len(chunk) > 8192:
             raise HTTPException(413)
         body.extend(chunk)
     try:
-        fields = parse_qs(body.decode("utf-8"), max_num_fields=3, strict_parsing=True)
+        fields = parse_qs(body.decode("utf-8"), max_num_fields=4, strict_parsing=True)
     except ValueError:
         raise HTTPException(400, "Некорректная форма") from None
 
@@ -322,7 +328,15 @@ async def incident_status(
     if STATUS_TRANSITIONS.get(previous_status) != new_status:
         raise HTTPException(422, "Недопустимый переход статуса")
 
-    await run_in_threadpool(change_alert_status, db, alert_id, previous_status, new_status)
+    closure_note = fields.get("closure_note", [""])[0].strip()
+    if closure_note and new_status != "closed":
+        raise HTTPException(422, "Заметку можно добавить при закрытии инцидента")
+    if len(closure_note) > CLOSURE_NOTE_LIMIT or "\x00" in closure_note:
+        raise HTTPException(422, "Заметка должна содержать не более 500 символов и не содержать нулевых байтов")
+
+    await run_in_threadpool(
+        change_alert_status, db, alert_id, previous_status, new_status, closure_note or None,
+    )
     filter_query = alert_list_query(status, page)
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
@@ -417,6 +431,7 @@ def incident_page(
             "evidence": evidence,
             "filter_query": alert_list_query(status, page),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
+            "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),
             "status_history": db.scalars(
                 select(AlertStatusHistory)

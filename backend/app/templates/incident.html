@@ -69,6 +69,13 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="previous_status" value="{{ alert.status }}">
     <input type="hidden" name="new_status" value="{{ next_status }}">
+    {% if next_status == "closed" %}
+    <p>
+        <label for="closure-note">Заметка о закрытии (необязательно)</label><br>
+        <textarea id="closure-note" name="closure_note" rows="3" cols="42"
+                  maxlength="{{ closure_note_limit }}"></textarea>
+    </p>
+    {% endif %}
     <button type="submit">{{ "Взять в работу" if next_status == "in_progress" else "Закрыть инцидент" }}</button>
 </form>
 {% endif %}
@@ -81,6 +88,9 @@
     <li>
         <time datetime="{{ entry.changed_at.isoformat() }}">{{ entry.changed_at.isoformat(sep=" ", timespec="seconds") }}</time>
         · {{ entry.actor }} · {{ statuses[entry.previous_status] }} → {{ statuses[entry.new_status] }}
+        {% if entry.closure_note %}
+        <p>{{ entry.closure_note }}</p>
+        {% endif %}
     </li>
     {% endfor %}
 </ul>
