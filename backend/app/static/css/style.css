@@ -379,3 +379,39 @@ a.nav-item:hover {
     font-size: 12px;
     line-height: 1.6;
 }
+
+.alert-status-filter ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0;
+    margin: 0 0 1.25rem;
+    list-style: none;
+}
+
+.alert-status-filter a {
+    display: inline-block;
+    padding: 0.45rem 0.8rem;
+    border: 1px solid #31485d;
+    border-radius: 6px;
+    text-decoration: none;
+}
+
+.alert-status-filter a:hover,
+.alert-status-filter a:focus-visible {
+    border-color: #66d9e5;
+}
+
+.alert-status-filter a[aria-current="true"] {
+    color: #101923;
+    background: #66d9e5;
+    border-color: #66d9e5;
+    font-weight: 700;
+}
+
+.alert-status-empty {
+    padding: 1rem;
+    border: 1px solid #31485d;
+    border-radius: 6px;
+    background: #172839;
+}

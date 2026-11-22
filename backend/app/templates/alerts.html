@@ -5,7 +5,7 @@
 
 {% block content %}
 
-<nav aria-label="Фильтр по статусу">
+<nav class="alert-status-filter" aria-label="Фильтр по статусу">
     <ul>
         {% for value, label in [
             (none, "Все"),
@@ -20,6 +20,10 @@
         {% endfor %}
     </ul>
 </nav>
+
+{% if selected_status and not alerts %}
+<p class="alert-status-empty">Нет оповещений с этим статусом</p>
+{% else %}
 {% if alerts %}
 <div class="alerts-table-scroll" tabindex="0" role="region" aria-label="Последние оповещения">
 <table class="alerts-table">
@@ -47,5 +51,6 @@
 </div>
 {% else %}
 <p>Оповещений пока нет.</p>
+{% endif %}
 {% endif %}
 {% endblock %}
