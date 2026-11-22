@@ -248,7 +248,33 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 literal = asyncio.run(self.get("/ui/alerts?q=%25", token))
                 self.assertIn("По запросу ничего не найдено", literal)
 
-    async def get(self, url, token):
+    def test_new_soc_sections_require_login_and_render_after_login(self):
+        token = uuid4().hex
+        sessions[token] = monotonic() + 60
+        self.addCleanup(sessions.pop, token, None)
+        settings = patch.dict(os.environ, {
+            "SIEM_UI_ORIGIN": "https://localhost:9443",
+            "SIEM_UI_PASSWORD_HASH": "00" * 16 + ":" + "00" * 32,
+        })
+        settings.start()
+        self.addCleanup(settings.stop)
+
+        for url, heading in (
+            ("/ui/events", "События"),
+            ("/ui/sources", "Источники"),
+            ("/ui/rules", "Правила обнаружения"),
+            ("/ui/lab", "Лаборатория"),
+            (f"/ui/events/{uuid4()}", None),
+        ):
+            with self.subTest(url=url):
+                asyncio.run(self.get(url, expected_status=303, expected_location="/ui/login"))
+                if heading is not None:
+                    body = asyncio.run(self.get(url, token))
+                    self.assertRegex(body, rf"<h1[^>]*>\s*{heading}\s*</h1>")
+                else:
+                    asyncio.run(self.get(url, token, expected_status=404))
+
+    async def get(self, url, token=None, *, expected_status=200, expected_location=None):
         target = urlsplit(url)
         messages = []
 
@@ -264,9 +290,12 @@ class OverviewStatusFilterTest(unittest.TestCase):
             "scheme": "https",
             "path": target.path,
             "query_string": target.query.encode(),
-            "headers": [(b"cookie", f"{COOKIE}={token}".encode())],
+            "headers": [(b"cookie", f"{COOKIE}={token}".encode())] if token else [],
         }, receive, send)
-        self.assertEqual(messages[0]["status"], 200)
+        self.assertEqual(messages[0]["status"], expected_status)
+        if expected_location is not None:
+            location = dict(messages[0]["headers"]).get(b"location")
+            self.assertEqual(location, expected_location.encode())
         return b"".join(
             message.get("body", b"") for message in messages[1:]
         ).decode("utf-8")
