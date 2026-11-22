@@ -1,0 +1,322 @@
+import hashlib
+import json
+import os
+import secrets
+from pathlib import Path
+from uuid import UUID
+from fastapi.templating import Jinja2Templates
+from collections import deque
+from datetime import datetime, timedelta, timezone
+from math import ceil
+from time import monotonic
+from urllib.parse import parse_qs
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
+
+from app.database import get_db
+from app.models import Alert, Event
+
+router = APIRouter(prefix="/ui", include_in_schema=False)
+COOKIE = "__Host-siem-session"
+SESSION_TTL = 3600
+LOGIN_WINDOW = 60
+LOGIN_LIMIT = 8
+login_attempts: deque[float] = deque()
+sessions: dict[str, float] = {}
+
+
+def settings() -> tuple[str, bytes, bytes]:
+    origin = os.getenv("SIEM_UI_ORIGIN", "")
+    try:
+        salt_hex, digest_hex = os.getenv("SIEM_UI_PASSWORD_HASH", "").split(":")
+        salt, digest = bytes.fromhex(salt_hex), bytes.fromhex(digest_hex)
+        if origin.startswith("https://") and len(salt) == 16 and len(digest) == 32:
+            return origin, salt, digest
+    except ValueError:
+        pass
+    raise HTTPException(503, "Вход в интерфейс ещё не настроен")
+
+
+def require_origin(request: Request, origin: str) -> None:
+    if request.headers.get("origin") != origin:
+        raise HTTPException(403, "Запрос отклонён")
+
+
+def page(title: str, content: str, status: int = 200) -> HTMLResponse:
+    return HTMLResponse(
+        f"""<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title} · Educational SIEM</title>
+<style>
+  body {{ background:#101923; color:#e9eff4; font:16px system-ui; margin:0; }}
+  main {{ max-width:32rem; margin:10vh auto; padding:1.5rem;
+          border:1px solid #31404d; border-radius:12px; background:#17232e; }}
+  input, button {{ display:block; box-sizing:border-box; margin-top:0.75rem;
+                   padding:0.65rem; font:inherit; }}
+  input {{ width:100%; }}
+  main:has(.metrics) {{ max-width:62rem; }}
+  .metrics {{ display:grid; gap:1rem; margin:1.5rem 0;
+              grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); }}
+  .metric {{ margin:0; padding:1rem; border:1px solid #31404d;
+             border-radius:12px; background:#101923; }}
+  .metric dt {{ color:#aebdca; }}
+  .metric dd {{ margin:0.4rem 0 0; font-size:2rem;
+                font-weight:650; font-variant-numeric:tabular-nums; }}
+  button {{ background:#36c6d0; color:#101923; border:0; border-radius:6px; }}
+</style>
+<main><p>Educational SIEM</p><h1>{title}</h1>{content}</main>
+</html>""",
+        status_code=status,
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            ),
+        },
+    )
+
+
+def login_page(failed: bool = False) -> HTMLResponse:
+    error = '<p role="alert">Неверный пароль.</p>' if failed else ""
+    return page(
+        "Вход",
+        error + """<form method="post" action="/ui/login">
+<label for="password">Пароль оператора</label>
+<input id="password" name="password" type="password"
+       autocomplete="current-password" maxlength="256" required>
+<button type="submit">Войти</button></form>""",
+        401 if failed else 200,
+    )
+
+templates = Jinja2Templates(directory=Path(__file__).resolve().parent / "templates")
+
+
+@router.get("")
+def overview(request: Request, db: Session = Depends(get_db)):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=24)
+    events = (
+        select(func.count())
+        .select_from(Event)
+        .where(Event.received_at >= since, Event.received_at < now)
+        .scalar_subquery()
+    )
+    alerts = (
+        select(func.count())
+        .select_from(Alert)
+        .where(Alert.created_at >= since, Alert.created_at < now)
+        .scalar_subquery()
+    )
+    event_count, alert_count = db.execute(select(events, alerts)).one()
+    return templates.TemplateResponse(
+        request=request,
+        name="overview.html",
+        context={
+            "active_page": "overview",
+            "event_count": event_count,
+            "alert_count": alert_count,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/alerts")
+def alerts_page(request: Request, db: Session = Depends(get_db)):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    statement = (
+        select(Alert)
+        .order_by(Alert.created_at.desc(), Alert.id.desc())
+        .limit(20)
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="alerts.html",
+        context={
+            "active_page": "alerts",
+            "alerts": db.scalars(statement).all(),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/login")
+def login_form():
+    settings()
+    return login_page()
+
+
+@router.post("/login")
+async def login(request: Request):
+    origin, salt, expected = settings()
+    require_origin(request, origin)
+    if request.headers.get("content-type", "").split(";", 1)[0] != (
+        "application/x-www-form-urlencoded"
+    ):
+        raise HTTPException(415)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(413)
+        body.extend(chunk)
+    try:
+        fields = parse_qs(body.decode("utf-8"), max_num_fields=4)
+        password = fields.get("password", [""])[0].encode("utf-8")
+    except ValueError:
+        raise HTTPException(400) from None
+    if not 1 <= len(password) <= 1024:
+        return login_page(failed=True)
+    now = monotonic()
+    while login_attempts and now - login_attempts[0] >= LOGIN_WINDOW:
+        login_attempts.popleft()
+    if len(login_attempts) >= LOGIN_LIMIT:
+        retry_after = ceil(LOGIN_WINDOW - (now - login_attempts[0]))
+        raise HTTPException(
+            429, "Слишком много попыток входа. Попробуйте позже.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    login_attempts.append(now)
+
+    digest = await run_in_threadpool(
+        hashlib.scrypt, password, salt=salt, n=16384, r=8, p=1, dklen=32
+    )
+    if not secrets.compare_digest(digest, expected):
+        return login_page(failed=True)
+
+    now = monotonic()
+    for token, expires_at in list(sessions.items()):
+        if expires_at <= now:
+            sessions.pop(token, None)
+    sessions.pop(request.cookies.get(COOKIE, ""), None)
+    token = secrets.token_urlsafe(32)
+    sessions[token] = now + SESSION_TTL
+    response = RedirectResponse("/ui", status_code=303)
+    response.set_cookie(
+        COOKIE, token, max_age=SESSION_TTL, path="/",
+        secure=True, httponly=True, samesite="strict",
+    )
+    return response
+
+
+@router.post("/logout")
+def logout(request: Request):
+    origin, _, _ = settings()
+    require_origin(request, origin)
+    sessions.pop(request.cookies.get(COOKIE, ""), None)
+    response = RedirectResponse("/ui/login", status_code=303)
+    response.delete_cookie(
+        COOKIE, path="/", secure=True, httponly=True, samesite="strict"
+    )
+    return response
+
+
+@router.get("/alerts/{alert_id}")
+def incident_page(
+    alert_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings()
+
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    alert = db.get(Alert, alert_id)
+    if alert is None:
+        raise HTTPException(status_code=404, detail="Оповещение не найдено")
+
+    evidence_ids = [
+        UUID(str(value))
+        for value in (alert.evidence_ids or [])[:100]
+    ]
+
+    events_by_id = {
+        str(event.id): event
+        for event in db.scalars(
+            select(Event).where(Event.id.in_(evidence_ids))
+        ).all()
+    }
+
+    sensitive_keys = (
+        "password", "passwd", "secret", "token",
+        "authorization", "cookie", "api_key", "private_key",
+    )
+
+    def redact(value):
+        if isinstance(value, dict):
+            return {
+                key: (
+                    "[СКРЫТО]"
+                    if any(part in str(key).lower() for part in sensitive_keys)
+                    else redact(item)
+                )
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [redact(item) for item in value]
+        return value
+
+    evidence = []
+
+    for evidence_id in evidence_ids:
+        event = events_by_id.get(str(evidence_id))
+
+        if event is None:
+            evidence.append({
+                "id": str(evidence_id),
+                "event": None,
+            })
+            continue
+
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        event_data = payload.get("event_data", {})
+        if not isinstance(event_data, dict):
+            event_data = {}
+
+        evidence.append({
+            "id": str(evidence_id),
+            "event": event,
+            "event_code": payload.get("event_id"),
+            "computer": payload.get("computer"),
+            "username": event_data.get("TargetUserName"),
+            "ip_address": event_data.get("IpAddress"),
+            "raw_json": json.dumps(
+                redact(payload),
+                indent=2,
+                ensure_ascii=False,
+                default=str,
+            ),
+        })
+
+    return templates.TemplateResponse(
+        request=request,
+        name="incident.html",
+        context={
+            "active_page": "alerts",
+            "alert": alert,
+            "evidence": evidence,
+        },
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'self'; "
+                "form-action 'self'; base-uri 'none'; "
+                "frame-ancestors 'none'"
+            ),
+        },
+    )

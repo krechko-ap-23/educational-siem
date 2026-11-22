@@ -4,9 +4,12 @@ import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 
 from app.routes import router
 from app.ingest import router as ingest_router
+from app.ui import router as ui_router
 
 app = FastAPI(
     title="Educational SIEM API",
@@ -15,7 +18,16 @@ app = FastAPI(
 
 app.include_router(router)
 app.include_router(ingest_router)
+app.include_router(ui_router)
 
+app.mount(
+    "/ui/static",
+    StaticFiles(
+        directory=Path(__file__).resolve().parent / "static",
+        follow_symlink=False,
+    ),
+    name="ui-static",
+)
 
 @app.exception_handler(SQLAlchemyError)
 async def database_error_handler(

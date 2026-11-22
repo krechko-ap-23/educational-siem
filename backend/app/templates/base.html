@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>{% block title %}Обзор{% endblock %} | Educational SIEM</title>
+
+    <link rel="stylesheet"
+          href="/ui/static/css/style.css">
+</head>
+
+<body>
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">S</div>
+            <div>
+                <div class="brand-name">SIEM LAB</div>
+                <div class="brand-subtitle">Educational Security</div>
+            </div>
+        </div>
+
+        <div class="sidebar-label">МОНИТОРИНГ</div>
+
+        <nav class="sidebar-nav" aria-label="Главная навигация">
+            <a href="/ui" class="nav-item"
+               aria-current="{{ 'page' if active_page == 'overview' else 'false' }}">
+                Обзор безопасности
+            </a>
+
+            <a href="/ui/alerts" class="nav-item"
+               aria-current="{{ 'page' if active_page == 'alerts' else 'false' }}">
+                Оповещения
+            </a>
+            <span class="nav-item nav-disabled">События</span>
+            <span class="nav-item nav-disabled">Источники</span>
+
+            <div class="sidebar-label">АНАЛИЗ</div>
+
+            <span class="nav-item nav-disabled">Правила обнаружения</span>
+            <span class="nav-item nav-disabled">Лаборатория</span>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="system-name">Educational SIEM</div>
+            <div class="system-version">Security Operations Center</div>
+        </div>
+    </aside>
+
+    <div class="main-area">
+
+        <header class="topbar">
+            <div class="topbar-heading">
+                <span class="topbar-section">SECURITY OPERATIONS</span>
+                <h1>{% block page_title %}Обзор безопасности{% endblock %}</h1>
+            </div>
+
+            <div class="topbar-actions">
+                <span class="operator-label">Оператор SIEM</span>
+
+                <form action="/ui/logout" method="post">
+                    <button class="logout-btn" type="submit">
+                        Выйти
+                    </button>
+                </form>
+            </div>
+        </header>
+
+        <main class="page-content" id="main-content">
+            {% block content %}{% endblock %}
+        </main>
+
+    </div>
+
+</div>
+</body>
+</html>

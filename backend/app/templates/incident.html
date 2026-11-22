@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+
+{% block title %}Инцидент{% endblock %}
+{% block page_title %}Подробности инцидента{% endblock %}
+
+{% block content %}
+
+<p>
+    <a href="/ui/alerts">← Вернуться к оповещениям</a>
+</p>
+
+<h2>{{ alert.rule_id }}</h2>
+
+{% set statuses = {
+    "new": "Новое",
+    "in_progress": "В работе",
+    "closed": "Закрыто"
+} %}
+
+<div class="alerts-table-scroll">
+<table class="alerts-table">
+    <tbody>
+        <tr>
+            <th scope="row">Идентификатор инцидента</th>
+            <td><code>{{ alert.id }}</code></td>
+        </tr>
+        <tr>
+            <th scope="row">Статус</th>
+            <td>{{ statuses.get(alert.status, alert.status) }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Правило обнаружения</th>
+            <td>{{ alert.rule_id }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Идентификатор сервера</th>
+            <td><code>{{ alert.server_id }}</code></td>
+        </tr>
+        <tr>
+            <th scope="row">Объект обнаружения</th>
+            <td>{{ alert.subject_key }}</td>
+        </tr>
+        <tr>
+            <th scope="row">IP-адрес</th>
+            <td>{{ alert.src_ip or "Не указан" }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Количество событий</th>
+            <td>{{ alert.event_count }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Начало окна обнаружения</th>
+            <td>{{ alert.window_start.isoformat() }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Конец окна обнаружения</th>
+            <td>{{ alert.window_end.isoformat() }}</td>
+        </tr>
+        <tr>
+            <th scope="row">Учебное событие</th>
+            <td>{{ "Да" if alert.synthetic else "Нет" }}</td>
+        </tr>
+    </tbody>
+</table>
+</div>
+
+<h2>Доказательства обнаружения</h2>
+
+<p>Исходные события, на основании которых сработало правило корреляции.</p>
+
+<div class="evidence-timeline">
+{% for item in evidence %}
+    <article class="evidence-card">
+    {% if item.event %}
+        <div class="evidence-heading">
+            <strong>
+                {{ item.event.source }}
+                {% if item.event_code is not none %}
+                    — Event ID {{ item.event_code }}
+                {% endif %}
+            </strong>
+            <time>
+                {{ item.event.occurred_at.strftime("%d.%m.%Y %H:%M:%S") }} UTC
+            </time>
+        </div>
+
+        <div class="evidence-fields">
+            <div>
+                <span>Компьютер</span>
+                <strong>{{ item.computer or "Не указан" }}</strong>
+            </div>
+            <div>
+                <span>Пользователь</span>
+                <strong>{{ item.username or "Не указан" }}</strong>
+            </div>
+            <div>
+                <span>IP-адрес</span>
+                <strong>{{ item.ip_address or "Не указан" }}</strong>
+            </div>
+            <div>
+                <span>Уровень события</span>
+                <strong>{{ item.event.severity }}</strong>
+            </div>
+        </div>
+
+        <p class="evidence-message">{{ item.event.message }}</p>
+
+        <details class="event-json">
+            <summary>Показать исходный JSON</summary>
+            <pre>{{ item.raw_json }}</pre>
+        </details>
+
+        <small>UUID: {{ item.id }}</small>
+    {% else %}
+        <p>Событие {{ item.id }} не найдено в базе данных.</p>
+    {% endif %}
+    </article>
+{% else %}
+    <p>Доказательств пока нет.</p>
+{% endfor %}
+</div>
+
+{% endblock %}

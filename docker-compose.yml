@@ -26,6 +26,8 @@ services:
     restart: unless-stopped
 
     environment:
+      SIEM_UI_ORIGIN: ${SIEM_UI_ORIGIN:-}
+      SIEM_UI_PASSWORD_HASH: ${SIEM_UI_PASSWORD_HASH:-}
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       SIEM_ADMIN_TOKEN: ${SIEM_ADMIN_TOKEN:?SIEM_ADMIN_TOKEN must be set}
 

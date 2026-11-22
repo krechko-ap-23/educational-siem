@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+<p>Последние 24 часа</p>
+<dl class="metrics">
+    <div class="metric">
+        <dt>Получено событий</dt>
+        <dd>{{ event_count }}</dd>
+    </div>
+    <div class="metric">
+        <dt>Создано оповещений</dt>
+        <dd>{{ alert_count }}</dd>
+    </div>
+</dl>
+{% endblock %}
