@@ -167,7 +167,7 @@ class OverviewStatusFilterTest(unittest.TestCase):
             ]:
                 db.add(Alert(
                     rule_id=rule, status=status, server_id=uuid4(),
-                    subject_key="overview-test", synthetic=True,
+                    subject_key="overview-test", synthetic=rule != "test_new_one",
                     window_start=now, window_end=now, event_count=1,
                     evidence_ids=[],
                 ))
@@ -187,6 +187,15 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 self.assertIn("test_closed", closed_alerts)
                 self.assertNotIn("test_new_one", closed_alerts)
                 self.assertNotIn("test_new_two", closed_alerts)
+
+                lab = asyncio.run(self.get("/ui/lab", token))
+                self.assertNotIn("test_new_one", lab)
+                lab_link = re.search(
+                    r'href="(/ui/alerts/[0-9a-f-]+\?from_lab=1)">test_closed</a>', lab,
+                )
+                self.assertIsNotNone(lab_link)
+                lab_incident = asyncio.run(self.get(lab_link.group(1), token))
+                self.assertIn('href="/ui/lab">← Вернуться в лабораторию', lab_incident)
 
                 for number in range(20):
                     db.add(Alert(

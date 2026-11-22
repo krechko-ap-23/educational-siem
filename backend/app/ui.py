@@ -319,6 +319,7 @@ async def incident_status(
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     q: AlertSearch = "",
+    from_lab: bool = False,
 ):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
@@ -357,7 +358,7 @@ async def incident_status(
     await run_in_threadpool(
         change_alert_status, db, alert_id, previous_status, new_status, closure_note or None,
     )
-    filter_query = alert_list_query(status, page, q.strip())
+    filter_query = "?from_lab=1" if from_lab else alert_list_query(status, page, q.strip())
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
@@ -546,6 +547,7 @@ def incident_page(
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     q: AlertSearch = "",
+    from_lab: bool = False,
 ):
     settings()
 
@@ -556,6 +558,8 @@ def incident_page(
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(status_code=404, detail="Оповещение не найдено")
+
+    return_to_lab = from_lab and alert.synthetic
 
     evidence_ids = [
         UUID(str(value))
@@ -605,10 +609,11 @@ def incident_page(
         request=request,
         name="incident.html",
         context={
-            "active_page": "alerts",
+            "active_page": "lab" if return_to_lab else "alerts",
+            "return_to_lab": return_to_lab,
             "alert": alert,
             "evidence": evidence,
-            "filter_query": alert_list_query(status, page, q.strip()),
+            "filter_query": "?from_lab=1" if return_to_lab else alert_list_query(status, page, q.strip()),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),

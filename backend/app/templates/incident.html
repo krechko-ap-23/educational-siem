@@ -6,7 +6,11 @@
 {% block content %}
 
 <p>
+    {% if return_to_lab %}
+    <a href="/ui/lab">← Вернуться в лабораторию</a>
+    {% else %}
     <a href="/ui/alerts{{ filter_query }}">← Вернуться к оповещениям</a>
+    {% endif %}
 </p>
 
 <h2>{{ alert.rule_id }}</h2>
@@ -65,13 +69,13 @@
 </div>
 
 {% if next_status %}
-<form method="post" action="/ui/alerts/{{ alert.id }}/status{{ filter_query }}">
+<form class="incident-status-form" method="post" action="/ui/alerts/{{ alert.id }}/status{{ filter_query }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="previous_status" value="{{ alert.status }}">
     <input type="hidden" name="new_status" value="{{ next_status }}">
     {% if next_status == "closed" %}
     <p>
-        <label for="closure-note">Заметка о закрытии (необязательно)</label><br>
+        <label for="closure-note">Заметка о закрытии (необязательно)</label>
         <textarea id="closure-note" name="closure_note" rows="3" cols="42"
                   maxlength="{{ closure_note_limit }}"></textarea>
     </p>
@@ -89,7 +93,7 @@
         <time datetime="{{ entry.changed_at.isoformat() }}">{{ entry.changed_at.isoformat(sep=" ", timespec="seconds") }}</time>
         · {{ entry.actor }} · {{ statuses[entry.previous_status] }} → {{ statuses[entry.new_status] }}
         {% if entry.closure_note %}
-        <p>{{ entry.closure_note }}</p>
+        <p class="incident-closure-note">{{ entry.closure_note }}</p>
         {% endif %}
     </li>
     {% endfor %}
