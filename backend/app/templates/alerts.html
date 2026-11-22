@@ -5,6 +5,20 @@
 
 {% block content %}
 
+<form class="alert-search" method="get" action="/ui/alerts" role="search">
+    {% if selected_status %}
+    <input type="hidden" name="status" value="{{ selected_status }}">
+    {% endif %}
+    <label for="alert-search">Поиск оповещений</label>
+    <input id="alert-search" name="q" type="search" value="{{ search }}"
+           maxlength="255" placeholder="Правило, объект или IP-адрес">
+    <button type="submit">Найти</button>
+    {% if search %}
+    <a href="/ui/alerts{{ clear_search_query }}">Очистить поиск</a>
+    {% endif %}
+</form>
+
+
 <nav class="alert-status-filter" aria-label="Фильтр по статусу">
     <ul>
         {% for value, label in [
@@ -14,14 +28,16 @@
             ("closed", "Закрытые")
         ] %}
         <li>
-            <a href="/ui/alerts{% if value %}?status={{ value }}{% endif %}"
+            <a href="/ui/alerts{{ status_queries[value] }}"
                {% if selected_status == value %}aria-current="true"{% endif %}>{{ label }}</a>
         </li>
         {% endfor %}
     </ul>
 </nav>
 
-{% if selected_status and not alerts %}
+{% if search and not alerts %}
+<p class="alert-status-empty">По запросу ничего не найдено</p>
+{% elif selected_status and not alerts %}
 <p class="alert-status-empty">Нет оповещений с этим статусом</p>
 {% else %}
 {% if alerts %}
@@ -57,11 +73,11 @@
 {% if page_number > 1 or has_next_page %}
 <nav aria-label="Страницы оповещений">
     {% if page_number > 1 %}
-    <a href="/ui/alerts?page={{ page_number - 1 }}{% if selected_status %}&amp;status={{ selected_status }}{% endif %}">Назад</a>
+    <a href="/ui/alerts{{ previous_query }}">Назад</a>
     {% endif %}
     <span>Страница {{ page_number }}</span>
     {% if has_next_page %}
-    <a href="/ui/alerts?page={{ page_number + 1 }}{% if selected_status %}&amp;status={{ selected_status }}{% endif %}">Далее</a>
+    <a href="/ui/alerts{{ next_query }}">Далее</a>
     {% endif %}
 </nav>
 {% endif %}

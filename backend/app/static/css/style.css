@@ -415,3 +415,56 @@ a.nav-item:hover {
     border-radius: 6px;
     background: #172839;
 }
+
+.alert-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    margin-bottom: 1.25rem;
+}
+
+.alert-search label {
+    flex-basis: 100%;
+    font-weight: 600;
+}
+
+.alert-search input[type="search"] {
+    flex: 0 1 28rem;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0.55rem 0.75rem;
+    color: inherit;
+    background: #172839;
+    border: 1px solid #45627c;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.alert-search button {
+    padding: 0.55rem 0.85rem;
+    color: #101923;
+    background: #66d9e5;
+    border: 1px solid #66d9e5;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.alert-search a {
+    padding: 0.55rem 0.25rem;
+    text-underline-offset: 0.2em;
+}
+
+.alert-search :is(input, button, a):focus-visible {
+    outline: 2px solid #66d9e5;
+    outline-offset: 2px;
+}
+
+@media (max-width: 36rem) {
+    .alert-search input[type="search"] {
+        flex-basis: 100%;
+    }
+}

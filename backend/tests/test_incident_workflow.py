@@ -200,14 +200,14 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 first_page = asyncio.run(self.get(closed_link.group(1), token))
                 self.assertEqual(len(set(re.findall(r"test_page_[0-9]{2}", first_page))), 20)
                 self.assertNotIn("test_closed", first_page)
-                next_page = re.search(r'href="(/ui/alerts\?page=2&amp;status=closed)">Далее', first_page)
+                next_page = re.search(r'href="(/ui/alerts\?status=closed&amp;page=2)">Далее', first_page)
                 self.assertIsNotNone(next_page)
 
                 second_page = asyncio.run(self.get(next_page.group(1).replace("&amp;", "&"), token))
                 self.assertIn("test_closed", second_page)
                 self.assertNotRegex(second_page, r"test_page_[0-9]{2}")
                 self.assertNotIn("test_new_one", second_page)
-                self.assertIn('href="/ui/alerts?page=1&amp;status=closed">Назад', second_page)
+                self.assertIn('href="/ui/alerts?status=closed">Назад', second_page)
                 self.assertNotIn(">Далее</a>", second_page)
                 incident_link = re.search(
                     r'href="(/ui/alerts/[0-9a-f-]+\?status=closed&amp;page=2)"',
@@ -222,6 +222,22 @@ class OverviewStatusFilterTest(unittest.TestCase):
                 returned = asyncio.run(self.get(return_link.group(1).replace("&amp;", "&"), token))
                 self.assertIn("test_closed", returned)
                 self.assertIn("Страница 2", returned)
+
+                search = asyncio.run(self.get("/ui/alerts?status=closed&q=TEST_CLOSED", token))
+                self.assertIn("test_closed", search)
+                self.assertNotIn("test_new_one", search)
+                self.assertNotRegex(search, r"test_page_[0-9]{2}")
+                self.assertIn('href="/ui/alerts?status=closed">Очистить поиск', search)
+                incident_link = re.search(
+                    r'href="(/ui/alerts/[0-9a-f-]+\?status=closed&amp;q=TEST_CLOSED)"',
+                    search,
+                )
+                self.assertIsNotNone(incident_link)
+                incident = asyncio.run(self.get(incident_link.group(1).replace("&amp;", "&"), token))
+                self.assertIn('href="/ui/alerts?status=closed&amp;q=TEST_CLOSED"', incident)
+
+                literal = asyncio.run(self.get("/ui/alerts?q=%25", token))
+                self.assertIn("По запросу ничего не найдено", literal)
 
     async def get(self, url, token):
         target = urlsplit(url)

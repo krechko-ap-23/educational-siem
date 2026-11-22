@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -30,6 +30,7 @@ LOGIN_LIMIT = 8
 ALERTS_PAGE_SIZE = 20
 CLOSURE_NOTE_LIMIT = 500
 AlertStatusFilter = Literal["new", "in_progress", "closed"]
+AlertSearch = Annotated[str, Query(max_length=255)]
 STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
 sessions: dict[str, float] = {}
@@ -144,12 +145,14 @@ def overview(request: Request, db: Session = Depends(get_db)):
     )
 
 
-def alert_list_query(status: AlertStatusFilter | None, page: int) -> str:
+def alert_list_query(status: AlertStatusFilter | None, page: int, search: str = "") -> str:
     params = {}
     if status is not None:
         params["status"] = status
     if page > 1:
         params["page"] = page
+    if search:
+        params["q"] = search
     return f"?{urlencode(params)}" if params else ""
 
 
@@ -159,16 +162,24 @@ def alerts_page(
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    q: AlertSearch = "",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
+    search = q.strip()
     offset = (page - 1) * ALERTS_PAGE_SIZE
     statement = select(Alert).order_by(Alert.created_at.desc(), Alert.id.desc())
     if status is not None:
         statement = statement.where(Alert.status == status)
+    if search:
+        statement = statement.where(or_(
+            Alert.rule_id.icontains(search, autoescape=True),
+            Alert.subject_key.icontains(search, autoescape=True),
+            Alert.src_ip.icontains(search, autoescape=True),
+        ))
 
     alerts = []
     if offset <= 2**63 - 1:
@@ -177,7 +188,7 @@ def alerts_page(
         total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
         last_page = max(1, (total + ALERTS_PAGE_SIZE - 1) // ALERTS_PAGE_SIZE)
         target_page = min(page - 1, last_page)
-        return RedirectResponse(f"/ui/alerts{alert_list_query(status, target_page)}", status_code=303)
+        return RedirectResponse(f"/ui/alerts{alert_list_query(status, target_page, search)}", status_code=303)
 
     return templates.TemplateResponse(
         request=request,
@@ -187,8 +198,16 @@ def alerts_page(
             "alerts": alerts[:ALERTS_PAGE_SIZE],
             "selected_status": status,
             "page_number": page,
-            "filter_query": alert_list_query(status, page),
+            "filter_query": alert_list_query(status, page, search),
             "has_next_page": len(alerts) > ALERTS_PAGE_SIZE,
+            "search": search,
+            "status_queries": {
+                value: alert_list_query(value, 1, search)
+                for value in (None, "new", "in_progress", "closed")
+            },
+            "clear_search_query": alert_list_query(status, 1),
+            "previous_query": alert_list_query(status, page - 1, search),
+            "next_query": alert_list_query(status, page + 1, search),
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -299,6 +318,7 @@ async def incident_status(
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    q: AlertSearch = "",
 ):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
@@ -337,7 +357,7 @@ async def incident_status(
     await run_in_threadpool(
         change_alert_status, db, alert_id, previous_status, new_status, closure_note or None,
     )
-    filter_query = alert_list_query(status, page)
+    filter_query = alert_list_query(status, page, q.strip())
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
@@ -348,6 +368,7 @@ def incident_page(
     db: Session = Depends(get_db),
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
+    q: AlertSearch = "",
 ):
     settings()
 
@@ -429,7 +450,7 @@ def incident_page(
             "active_page": "alerts",
             "alert": alert,
             "evidence": evidence,
-            "filter_query": alert_list_query(status, page),
+            "filter_query": alert_list_query(status, page, q.strip()),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),
