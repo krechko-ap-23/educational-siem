@@ -46,7 +46,10 @@
 
             <div class="sidebar-label">АНАЛИЗ</div>
 
-            <span class="nav-item nav-disabled">Правила обнаружения</span>
+            <a href="/ui/rules" class="nav-item"
+               aria-current="{{ 'page' if active_page == 'rules' else 'false' }}">
+                Правила обнаружения
+            </a>
             <span class="nav-item nav-disabled">Лаборатория</span>
         </nav>
 

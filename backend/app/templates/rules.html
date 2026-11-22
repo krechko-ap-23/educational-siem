@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Правила обнаружения{% endblock %}
+{% block page_title %}Правила обнаружения{% endblock %}
+
+{% block content %}
+<div class="evidence-timeline">
+    <article class="evidence-card">
+        <h2>Неудачные входы Windows</h2>
+        <p><code>windows_failed_login_v1</code></p>
+        <dl>
+            <dt>Источник</dt>
+            <dd><code>windows.security</code>, журнал Security, событие 4625</dd>
+            <dt>Порог и окно</dt>
+            <dd>Не менее 5 событий за 5 минут</dd>
+            <dt>Группировка</dt>
+            <dd>Сервер и учётная запись (домен и имя пользователя)</dd>
+            <dt>Условия</dt>
+            <dd>Учебные записи исключаются. Учитываются типы входа 2, 3, 10 и 11.
+                Повторы с одинаковым номером записи одного агента учитываются один раз.</dd>
+        </dl>
+        <p><a href="/ui/alerts?q=windows_failed_login_v1">Оповещения по правилу Windows</a></p>
+    </article>
+    <article class="evidence-card">
+        <h2>Неудачные входы SSH</h2>
+        <p><code>ssh_failed_login_v1</code></p>
+        <dl>
+            <dt>Источник</dt>
+            <dd><code>linux.journald</code>, служба SSH</dd>
+            <dt>Порог и окно</dt>
+            <dd>Не менее 5 событий за 2 минуты</dd>
+            <dt>Группировка</dt>
+            <dd>Сервер и IP-адрес источника</dd>
+            <dt>Условия</dt>
+            <dd>Учитываются учебные отказы аутентификации с указанным IP-адресом источника.</dd>
+        </dl>
+        <p><a href="/ui/alerts?q=ssh_failed_login_v1">Оповещения по правилу SSH</a></p>
+    </article>
+</div>
+{% endblock %}

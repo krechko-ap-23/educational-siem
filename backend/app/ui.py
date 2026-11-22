@@ -396,6 +396,21 @@ def event_list_query(source: str, severity: EventSeverityFilter | None) -> str:
     return f"?{urlencode(params)}" if params else ""
 
 
+@router.get("/rules")
+def rules_page(request: Request):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="rules.html",
+        context={"active_page": "rules"},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/sources")
 def sources_page(request: Request, db: Session = Depends(get_db)):
     settings()
