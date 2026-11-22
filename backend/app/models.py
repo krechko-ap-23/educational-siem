@@ -3,6 +3,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -148,4 +149,25 @@ class Alert(Base):
         String(16),
         nullable=False,
         server_default="new",
+    )
+
+
+class AlertStatusHistory(Base):
+    __tablename__ = "alert_status_history"
+    __table_args__ = (
+        CheckConstraint(
+            "(previous_status = 'new' AND new_status = 'in_progress') OR "
+            "(previous_status = 'in_progress' AND new_status = 'closed')",
+            name="ck_alert_status_history_transition",
+        ),
+        Index("ix_alert_status_history_alert_id_id", "alert_id", "id"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    alert_id: Mapped[UUID] = mapped_column(ForeignKey("alerts.id", ondelete="RESTRICT"))
+    previous_status: Mapped[str] = mapped_column(String(16))
+    new_status: Mapped[str] = mapped_column(String(16))
+    actor: Mapped[str] = mapped_column(String(100))
+    changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.clock_timestamp()
     )

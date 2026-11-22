@@ -58,6 +58,13 @@ jobs:
             api python -m unittest discover \
             -s tests -p 'test_correlation.py' -v
 
+      - name: Test incident workflow
+        run: |
+          docker compose run --rm \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api python -m unittest discover \
+            -s tests -p 'test_incident_workflow.py' -v
+
       - name: Show database logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100 db

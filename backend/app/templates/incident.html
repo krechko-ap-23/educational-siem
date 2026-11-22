@@ -64,6 +64,30 @@
 </table>
 </div>
 
+{% if next_status %}
+<form method="post" action="/ui/alerts/{{ alert.id }}/status">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="previous_status" value="{{ alert.status }}">
+    <input type="hidden" name="new_status" value="{{ next_status }}">
+    <button type="submit">{{ "Взять в работу" if next_status == "in_progress" else "Закрыть инцидент" }}</button>
+</form>
+{% endif %}
+
+<h2>История изменений статуса</h2>
+
+{% if status_history %}
+<ul>
+    {% for entry in status_history %}
+    <li>
+        <time datetime="{{ entry.changed_at.isoformat() }}">{{ entry.changed_at.isoformat(sep=" ", timespec="seconds") }}</time>
+        · {{ entry.actor }} · {{ statuses[entry.previous_status] }} → {{ statuses[entry.new_status] }}
+    </li>
+    {% endfor %}
+</ul>
+{% else %}
+<p>Изменений статуса пока нет.</p>
+{% endif %}
+
 <h2>Доказательства обнаружения</h2>
 
 <p>Исходные события, на основании которых сработало правило корреляции.</p>

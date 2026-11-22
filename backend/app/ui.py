@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -18,13 +19,14 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
-from app.models import Alert, Event
+from app.models import Alert, AlertStatusHistory, Event
 
 router = APIRouter(prefix="/ui", include_in_schema=False)
 COOKIE = "__Host-siem-session"
 SESSION_TTL = 3600
 LOGIN_WINDOW = 60
 LOGIN_LIMIT = 8
+STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
 sessions: dict[str, float] = {}
 
@@ -224,6 +226,63 @@ def logout(request: Request):
     return response
 
 
+def status_csrf_token(session_token: str) -> str:
+    return hmac.digest(session_token.encode("utf-8"), b"incident-status", "sha256").hex()
+
+
+def change_alert_status(
+    db: Session, alert_id: UUID, previous_status: str, new_status: str,
+) -> None:
+    alert = db.scalar(select(Alert).where(Alert.id == alert_id).with_for_update())
+    if alert is None:
+        raise HTTPException(404, "Оповещение не найдено")
+    if alert.status != previous_status:
+        raise HTTPException(409, "Статус уже изменился. Обновите карточку инцидента.")
+
+    alert.status = new_status
+    db.add(AlertStatusHistory(
+        alert_id=alert_id,
+        previous_status=previous_status,
+        new_status=new_status,
+        actor="operator",
+    ))
+    db.commit()
+
+
+@router.post("/alerts/{alert_id}/status")
+async def incident_status(alert_id: UUID, request: Request, db: Session = Depends(get_db)):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        raise HTTPException(401, "Войдите в интерфейс")
+    require_origin(request, origin)
+    if request.headers.get("content-type", "").split(";", 1)[0] != (
+        "application/x-www-form-urlencoded"
+    ):
+        raise HTTPException(415)
+
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            raise HTTPException(413)
+        body.extend(chunk)
+    try:
+        fields = parse_qs(body.decode("utf-8"), max_num_fields=3, strict_parsing=True)
+    except ValueError:
+        raise HTTPException(400, "Некорректная форма") from None
+
+    csrf = fields.get("csrf_token", [""])[0]
+    if not secrets.compare_digest(csrf.encode("utf-8"), status_csrf_token(token).encode("ascii")):
+        raise HTTPException(403, "Запрос отклонён")
+    previous_status = fields.get("previous_status", [""])[0]
+    new_status = fields.get("new_status", [""])[0]
+    if STATUS_TRANSITIONS.get(previous_status) != new_status:
+        raise HTTPException(422, "Недопустимый переход статуса")
+
+    await run_in_threadpool(change_alert_status, db, alert_id, previous_status, new_status)
+    return RedirectResponse(f"/ui/alerts/{alert_id}", status_code=303)
+
+
 @router.get("/alerts/{alert_id}")
 def incident_page(
     alert_id: UUID,
@@ -310,6 +369,13 @@ def incident_page(
             "active_page": "alerts",
             "alert": alert,
             "evidence": evidence,
+            "next_status": STATUS_TRANSITIONS.get(alert.status),
+            "csrf_token": status_csrf_token(token),
+            "status_history": db.scalars(
+                select(AlertStatusHistory)
+                .where(AlertStatusHistory.alert_id == alert_id)
+                .order_by(AlertStatusHistory.id.desc())
+            ).all(),
         },
         headers={
             "Cache-Control": "no-store",
