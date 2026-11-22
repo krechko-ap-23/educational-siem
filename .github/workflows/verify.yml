@@ -65,6 +65,17 @@ jobs:
             api python -m unittest discover \
             -s tests -p 'test_incident_workflow.py' -v
 
+      - name: Test Windows correlation
+        run: |
+          docker compose exec -T db sh -ec 'createdb -U "$POSTGRES_USER" siem_windows_test'
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              alembic upgrade head
+              python -m unittest discover -s tests -p test_windows_correlation.py -v
+            '
+
       - name: Show database logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=100 db
