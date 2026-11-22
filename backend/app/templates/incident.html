@@ -6,7 +6,7 @@
 {% block content %}
 
 <p>
-    <a href="/ui/alerts">← Вернуться к оповещениям</a>
+    <a href="/ui/alerts{{ filter_query }}">← Вернуться к оповещениям</a>
 </p>
 
 <h2>{{ alert.rule_id }}</h2>
@@ -65,7 +65,7 @@
 </div>
 
 {% if next_status %}
-<form method="post" action="/ui/alerts/{{ alert.id }}/status">
+<form method="post" action="/ui/alerts/{{ alert.id }}/status{{ filter_query }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="previous_status" value="{{ alert.status }}">
     <input type="hidden" name="new_status" value="{{ next_status }}">

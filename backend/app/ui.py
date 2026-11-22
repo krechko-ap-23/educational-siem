@@ -27,6 +27,7 @@ COOKIE = "__Host-siem-session"
 SESSION_TTL = 3600
 LOGIN_WINDOW = 60
 LOGIN_LIMIT = 8
+AlertStatusFilter = Literal["new", "in_progress", "closed"]
 STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
 sessions: dict[str, float] = {}
@@ -138,7 +139,7 @@ def overview(request: Request, db: Session = Depends(get_db)):
 def alerts_page(
     request: Request,
     db: Session = Depends(get_db),
-    status: Literal["new", "in_progress", "closed"] | None = None,
+    status: AlertStatusFilter | None = None,
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
@@ -259,7 +260,12 @@ def change_alert_status(
 
 
 @router.post("/alerts/{alert_id}/status")
-async def incident_status(alert_id: UUID, request: Request, db: Session = Depends(get_db)):
+async def incident_status(
+    alert_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    status: AlertStatusFilter | None = None,
+):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
     if sessions.get(token, 0) <= monotonic():
@@ -289,7 +295,8 @@ async def incident_status(alert_id: UUID, request: Request, db: Session = Depend
         raise HTTPException(422, "Недопустимый переход статуса")
 
     await run_in_threadpool(change_alert_status, db, alert_id, previous_status, new_status)
-    return RedirectResponse(f"/ui/alerts/{alert_id}", status_code=303)
+    filter_query = f"?status={status}" if status else ""
+    return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
 @router.get("/alerts/{alert_id}")
@@ -297,6 +304,7 @@ def incident_page(
     alert_id: UUID,
     request: Request,
     db: Session = Depends(get_db),
+    status: AlertStatusFilter | None = None,
 ):
     settings()
 
@@ -378,6 +386,7 @@ def incident_page(
             "active_page": "alerts",
             "alert": alert,
             "evidence": evidence,
+            "filter_query": f"?status={status}" if status else "",
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "csrf_token": status_csrf_token(token),
             "status_history": db.scalars(
