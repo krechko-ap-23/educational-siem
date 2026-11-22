@@ -468,3 +468,126 @@ a.nav-item:hover {
         flex-basis: 100%;
     }
 }
+
+.overview-status-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+    gap: 0.75rem;
+    margin: 0 0 1.5rem;
+    padding: 0;
+    list-style: none;
+}
+
+.overview-status-grid a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.8rem 1rem;
+    background: #172839;
+    border: 1px solid #45627c;
+    border-radius: 6px;
+    text-decoration: none;
+}
+
+.overview-status-grid a:hover {
+    border-color: #66d9e5;
+}
+
+.overview-status-grid strong {
+    color: #66d9e5;
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.incident-status-form {
+    margin: 1.25rem 0;
+}
+
+.incident-status-form label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+}
+
+.incident-status-form textarea {
+    display: block;
+    width: min(100%, 36rem);
+    box-sizing: border-box;
+    padding: 0.65rem 0.75rem;
+    color: inherit;
+    background: #172839;
+    border: 1px solid #45627c;
+    border-radius: 6px;
+    font: inherit;
+    resize: vertical;
+}
+
+.incident-status-form button {
+    padding: 0.55rem 0.85rem;
+    color: #101923;
+    background: #66d9e5;
+    border: 1px solid #66d9e5;
+    border-radius: 6px;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.overview-status-grid a:focus-visible,
+.incident-status-form :is(textarea, button):focus-visible {
+    outline: 2px solid #66d9e5;
+    outline-offset: 2px;
+}
+
+.incident-closure-note {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.event-filters {
+    align-items: flex-end;
+}
+
+.event-filter-field {
+    flex: 0 1 18rem;
+    min-width: 0;
+}
+
+.event-filter-field:has(select) {
+    flex-basis: 11rem;
+}
+
+.event-filter-field label {
+    display: block;
+    margin-bottom: 0.4rem;
+}
+
+.event-filter-field :is(input, select) {
+    display: block;
+    width: 100%;
+    min-height: 2.7rem;
+}
+
+.event-filter-field select {
+    box-sizing: border-box;
+    padding: 0.55rem 0.75rem;
+    color-scheme: dark;
+    color: inherit;
+    background: #172839;
+    border: 1px solid #45627c;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.event-filter-field select:focus-visible {
+    outline: 2px solid #66d9e5;
+    outline-offset: 2px;
+}
+
+@media (max-width: 36rem) {
+    .event-filter-field,
+    .event-filter-field:has(select) {
+        flex-basis: 100%;
+    }
+}

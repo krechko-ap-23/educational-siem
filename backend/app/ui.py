@@ -361,6 +361,113 @@ async def incident_status(
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
+SENSITIVE_KEYS = (
+    "password", "passwd", "secret", "token",
+    "authorization", "cookie", "api_key", "private_key",
+)
+
+
+def redact_event_payload(value):
+    if isinstance(value, dict):
+        return {
+            key: (
+                "[СКРЫТО]"
+                if any(part in str(key).lower() for part in SENSITIVE_KEYS)
+                else redact_event_payload(item)
+            )
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [redact_event_payload(item) for item in value]
+    return value
+
+
+EVENTS_PAGE_SIZE = 50
+EventSeverityFilter = Literal["", "debug", "info", "warning", "error", "critical"]
+EventSourceFilter = Annotated[str, Query(max_length=100)]
+
+
+def event_list_query(source: str, severity: EventSeverityFilter | None) -> str:
+    params = {}
+    if source:
+        params["source"] = source
+    if severity:
+        params["severity"] = severity
+    return f"?{urlencode(params)}" if params else ""
+
+
+@router.get("/events")
+def events_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    source: EventSourceFilter = "",
+    severity: EventSeverityFilter | None = None,
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    source = source.strip()
+    statement = select(Event).order_by(Event.received_at.desc(), Event.id.desc())
+    if source:
+        statement = statement.where(Event.source.icontains(source, autoescape=True))
+    if severity:
+        statement = statement.where(Event.severity == severity)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="events.html",
+        context={
+            "active_page": "events",
+            "events": db.scalars(statement.limit(EVENTS_PAGE_SIZE)).all(),
+            "source_filter": source,
+            "severity_filter": severity,
+            "filter_query": event_list_query(source, severity),
+            "page_size": EVENTS_PAGE_SIZE,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/events/{event_id}")
+def event_page(
+    event_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+    source: EventSourceFilter = "",
+    severity: EventSeverityFilter | None = None,
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    event = db.get(Event, event_id)
+    if event is None:
+        raise HTTPException(404, "Событие не найдено")
+
+    return templates.TemplateResponse(
+        request=request,
+        name="event.html",
+        context={
+            "active_page": "events",
+            "event": event,
+            "filter_query": event_list_query(source.strip(), severity),
+            "payload_json": json.dumps(
+                redact_event_payload(event.payload), ensure_ascii=False, indent=2,
+            ),
+        },
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Security-Policy": (
+                "default-src 'none'; style-src 'self'; "
+                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+            ),
+        },
+    )
+
+
 @router.get("/alerts/{alert_id}")
 def incident_page(
     alert_id: UUID,
@@ -392,25 +499,6 @@ def incident_page(
         ).all()
     }
 
-    sensitive_keys = (
-        "password", "passwd", "secret", "token",
-        "authorization", "cookie", "api_key", "private_key",
-    )
-
-    def redact(value):
-        if isinstance(value, dict):
-            return {
-                key: (
-                    "[СКРЫТО]"
-                    if any(part in str(key).lower() for part in sensitive_keys)
-                    else redact(item)
-                )
-                for key, item in value.items()
-            }
-        if isinstance(value, list):
-            return [redact(item) for item in value]
-        return value
-
     evidence = []
 
     for evidence_id in evidence_ids:
@@ -436,7 +524,7 @@ def incident_page(
             "username": event_data.get("TargetUserName"),
             "ip_address": event_data.get("IpAddress"),
             "raw_json": json.dumps(
-                redact(payload),
+                redact_event_payload(payload),
                 indent=2,
                 ensure_ascii=False,
                 default=str,

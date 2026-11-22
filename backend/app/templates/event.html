@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Событие{% endblock %}
+{% block page_title %}Подробности события{% endblock %}
+
+{% block content %}
+<p><a href="/ui/events{{ filter_query }}">← Вернуться к событиям</a></p>
+<div class="alerts-table-scroll">
+<table class="alerts-table">
+    <tbody>
+        <tr><th scope="row">Идентификатор события</th><td><code>{{ event.id }}</code></td></tr>
+        <tr><th scope="row">Агент</th><td><code>{{ event.agent_id }}</code></td></tr>
+        <tr><th scope="row">Источник</th><td>{{ event.source }}</td></tr>
+        <tr><th scope="row">Уровень</th><td>{{ event.severity }}</td></tr>
+        <tr><th scope="row">Время события</th><td>{{ event.occurred_at.isoformat() }}</td></tr>
+        <tr><th scope="row">Время получения</th><td>{{ event.received_at.isoformat() }}</td></tr>
+        <tr><th scope="row">Сообщение</th><td>{{ event.message }}</td></tr>
+    </tbody>
+</table>
+</div>
+<details class="event-json">
+    <summary>Показать исходный JSON</summary>
+    <pre>{{ payload_json }}</pre>
+</details>
+{% endblock %}

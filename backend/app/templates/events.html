@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}События{% endblock %}
+{% block page_title %}События{% endblock %}
+
+{% block content %}
+<form class="alert-search event-filters" method="get" action="/ui/events" role="search">
+    <div class="event-filter-field">
+        <label for="event-source">Источник события</label>
+        <input id="event-source" name="source" type="search" value="{{ source_filter }}"
+               maxlength="100" placeholder="Например, journald или windows">
+    </div>
+    <div class="event-filter-field">
+        <label for="event-severity">Уровень</label>
+        <select id="event-severity" name="severity">
+            <option value="">Все уровни</option>
+            {% for level in ["debug", "info", "warning", "error", "critical"] %}
+            <option value="{{ level }}"{% if level == severity_filter %} selected{% endif %}>{{ level }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button type="submit">Применить</button>
+    {% if source_filter or severity_filter %}<a href="/ui/events">Сбросить фильтры</a>{% endif %}
+</form>
+
+{% if events %}
+<p>Последние {{ page_size }} событий по времени получения</p>
+<div class="alerts-table-scroll">
+<table class="alerts-table">
+    <thead>
+        <tr><th scope="col">Получено (UTC)</th><th scope="col">Источник</th>
+            <th scope="col">Уровень</th><th scope="col">Сообщение</th></tr>
+    </thead>
+    <tbody>
+    {% for event in events %}
+        <tr>
+            <td>{{ event.received_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
+            <td>{{ event.source }}</td>
+            <td>{{ event.severity }}</td>
+            <td><a href="/ui/events/{{ event.id }}{{ filter_query }}">{{ event.message | truncate(100) }}</a></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="alert-status-empty">События не найдены</p>
+{% endif %}
+{% endblock %}

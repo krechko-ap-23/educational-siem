@@ -8,7 +8,7 @@
     <title>{% block title %}Обзор{% endblock %} | Educational SIEM</title>
 
     <link rel="stylesheet"
-          href="/ui/static/css/style.css?v=3">
+          href="/ui/static/css/style.css?v=5">
 </head>
 
 <body>
@@ -35,7 +35,10 @@
                aria-current="{{ 'page' if active_page == 'alerts' else 'false' }}">
                 Оповещения
             </a>
-            <span class="nav-item nav-disabled">События</span>
+            <a href="/ui/events" class="nav-item"
+               aria-current="{{ 'page' if active_page == 'events' else 'false' }}">
+                События
+            </a>
             <span class="nav-item nav-disabled">Источники</span>
 
             <div class="sidebar-label">АНАЛИЗ</div>
