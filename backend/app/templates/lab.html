@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Лаборатория{% endblock %}
+{% block page_title %}Лаборатория{% endblock %}
+
+{% block content %}
+<h2>Учебные оповещения</h2>
+<p>Здесь можно разобрать учебный инцидент: открыть связанные события, взять его в работу
+   и закрыть с заметкой. Показано до {{ page_size }} последних учебных оповещений.</p>
+
+{% if alerts %}
+{% set statuses = {"new": "Новое", "in_progress": "В работе", "closed": "Закрыто"} %}
+<div class="alerts-table-scroll">
+<table class="alerts-table">
+    <thead>
+        <tr>
+            <th scope="col">Создано (UTC)</th>
+            <th scope="col">Правило</th>
+            <th scope="col">Событий</th>
+            <th scope="col">Статус</th>
+        </tr>
+    </thead>
+    <tbody>
+    {% for alert in alerts %}
+        <tr>
+            <td>{{ alert.created_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
+            <td><a href="/ui/alerts/{{ alert.id }}">{{ alert.rule_id }}</a></td>
+            <td>{{ alert.event_count }}</td>
+            <td>{{ statuses.get(alert.status, alert.status) }}</td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{% else %}
+<p class="alert-status-empty">Учебных оповещений пока нет</p>
+{% endif %}
+{% endblock %}

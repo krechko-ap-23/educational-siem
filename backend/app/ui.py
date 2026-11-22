@@ -396,6 +396,31 @@ def event_list_query(source: str, severity: EventSeverityFilter | None) -> str:
     return f"?{urlencode(params)}" if params else ""
 
 
+@router.get("/lab")
+def lab_page(request: Request, db: Session = Depends(get_db)):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    statement = (
+        select(Alert)
+        .where(Alert.synthetic.is_(True))
+        .order_by(Alert.created_at.desc(), Alert.id.desc())
+        .limit(ALERTS_PAGE_SIZE)
+    )
+    return templates.TemplateResponse(
+        request=request,
+        name="lab.html",
+        context={
+            "active_page": "lab",
+            "alerts": db.scalars(statement).all(),
+            "page_size": ALERTS_PAGE_SIZE,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/rules")
 def rules_page(request: Request):
     settings()
