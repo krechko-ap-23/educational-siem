@@ -16,6 +16,11 @@ from app.schemas import EventIngest, EventRead
 
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
+DOCKER_SOURCES = {
+    "nginx.access",
+    "nginx.error",
+    "docker.container",
+}
 agent_bearer = HTTPBearer(
     auto_error=False,
     scheme_name="AgentToken",
@@ -69,6 +74,7 @@ def ingest_event(
     db: Session = Depends(get_db),
 ):
     cursor = None
+    docker_log_id = None
 
     if body.source == "linux.journald":
         cursor = body.payload.get("journal_cursor")
@@ -87,6 +93,23 @@ def ingest_event(
                 ),
             )
 
+    if body.source in DOCKER_SOURCES:
+        docker_log_id = body.payload.get("docker_log_id")
+
+        if docker_log_id is not None:
+            if (
+                not isinstance(docker_log_id, str)
+                or len(docker_log_id) != 64
+                or any(
+                    char not in "0123456789abcdef"
+                    for char in docker_log_id
+                )
+            ):
+                raise HTTPException(
+                    status_code=422,
+                    detail="Invalid docker_log_id",
+                )
+
     agent_id = agent.id
     event = Event(
         agent_id=agent_id,
@@ -104,6 +127,43 @@ def ingest_event(
             None,
         )
         db.rollback()
+
+        if (
+            constraint == "uq_events_docker_log_id"
+            and docker_log_id is not None
+        ):
+            existing = db.scalar(
+                select(Event).where(
+                    Event.agent_id == agent_id,
+                    Event.source.in_(DOCKER_SOURCES),
+                    Event.payload.op("->>")("docker_log_id")
+                    == docker_log_id,
+                )
+            )
+
+            if existing is None:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Duplicate Docker event not found",
+                )
+
+            if (
+                existing.source != body.source
+                or existing.occurred_at != body.occurred_at
+                or existing.severity != body.severity
+                or existing.message != body.message
+                or existing.payload != body.payload
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="docker_log_id exists with different data",
+                )
+
+            agent.last_seen_at = datetime.now(timezone.utc)
+            db.commit()
+
+            response.status_code = 200
+            return existing
 
         if (
             constraint != "uq_events_journald_cursor"

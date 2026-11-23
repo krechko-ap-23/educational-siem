@@ -25,6 +25,10 @@ TOKEN_FILE = "/etc/educational-siem/agent-token"
 CA_FILE = "/etc/educational-siem/root-ca.crt"
 SIEM_URL = "https://siem.lab.test:9443/ingest/events"
 
+def make_docker_log_id(cid, line):
+    return hashlib.sha256(
+        f"{cid}\n{line}".encode("utf-8")
+    ).hexdigest()
 
 def timestamp_ns(line):
     stamp = line.split(" ", 1)[0]
@@ -171,6 +175,10 @@ def main():
 
         if event is None:
             continue
+
+        event["payload"]["docker_log_id"] = make_docker_log_id(
+            cid, line
+        )
 
         request = Request(
             SIEM_URL,

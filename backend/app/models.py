@@ -75,6 +75,21 @@ class Event(Base):
                 "AND NULLIF(payload ->> 'journal_cursor', '') IS NOT NULL"
             ),
         ),
+        Index(
+            "uq_events_docker_log_id",
+            "agent_id",
+            text("(payload ->> 'docker_log_id')"),
+            unique=True,
+            postgresql_where=text(
+                "source IN ("
+                "'nginx.access', "
+                "'nginx.error', "
+                "'docker.container'"
+                ") "
+                "AND NULLIF(payload ->> 'docker_log_id', '') "
+                "IS NOT NULL"
+            ),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
