@@ -1,0 +1,13 @@
+[Unit]
+Description=Educational SIEM Linux02 Docker and Nginx Collector
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/educational-siem/linux02/collect_once.py
+TimeoutStartSec=120

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Educational SIEM Linux02 Collector Periodically
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=1min
+AccuracySec=10s
+Unit=educational-siem-linux02.service
+
+[Install]
+WantedBy=timers.target
