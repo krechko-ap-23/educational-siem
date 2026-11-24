@@ -42,6 +42,7 @@ services:
 
     volumes:
       - ./backend/app/nginx_correlate.py:/app/app/nginx_correlate.py:ro
+      - ./backend/app/ssh_real_correlate.py:/app/app/ssh_real_correlate.py:ro
 
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
@@ -53,6 +54,7 @@ services:
         while true; do
           python -m app.windows_correlate --apply || exit 1
           python -m app.nginx_correlate --apply || exit 1
+          python -m app.ssh_real_correlate --apply || exit 1
           sleep 60
         done
 
