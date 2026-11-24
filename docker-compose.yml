@@ -49,6 +49,7 @@ services:
       - |
         while true; do
           python -m app.windows_correlate --apply || exit 1
+          python -m app.nginx_correlate --apply || exit 1
           sleep 60
         done
 
