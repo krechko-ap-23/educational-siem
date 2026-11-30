@@ -303,6 +303,42 @@ LINUX_SUDO_RULES = (
 )
 
 
+NGINX_SECURITY_RULES = (
+    Rule(
+        id="nginx_http_access_denied_burst_v1",
+        title="Серия отказов HTTP 401/403",
+        source="nginx.access",
+        description="Не менее 5 ответов HTTP 401 или 403 за 120 секунд. Совпадение сервера и IP.",
+        severity="medium",
+        method="threshold",
+    ),
+    Rule(
+        id="nginx_http_5xx_burst_v1",
+        title="Серия серверных ошибок HTTP 5xx",
+        source="nginx.access",
+        description="Не менее 5 ответов HTTP 500-599 за 120 секунд на одном сервере в одном контейнере.",
+        severity="medium",
+        method="threshold",
+    ),
+    Rule(
+        id="nginx_web_scan_v1",
+        title="Признаки сканирования веб-ресурсов",
+        source="nginx.access",
+        description="Не менее 5 различных путей с ответами 403 или 404 за 120 секунд. Совпадение сервера и IP.",
+        severity="medium",
+        method="threshold",
+    ),
+    Rule(
+        id="nginx_suspicious_request_v1",
+        title="Подозрительный HTTP-запрос",
+        source="nginx.access",
+        description="Признаки обхода каталогов или обращения к чувствительным ресурсам. Не доказывает успешную эксплуатацию.",
+        severity="high",
+        method="signature",
+    ),
+)
+
+
 ALL_RULES = (
     EXISTING_RULES
     + WINDOWS_SIGNATURES
@@ -311,6 +347,7 @@ ALL_RULES = (
     + POWERSHELL_RULES
     + LINUX_AUDIT_RULES
     + LINUX_SUDO_RULES
+    + NGINX_SECURITY_RULES
 )
 
 RULES_BY_ID = {
