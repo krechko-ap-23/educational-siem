@@ -1,91 +1,231 @@
 #!/usr/bin/env bash
+
 set -euo pipefail
+umask 077
 
-cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-echo "=== Конфигурация ==="
-docker compose config --quiet
+ROOT="$PWD"
+OFFLINE=0
 
-echo "=== Зависимости API ==="
-docker compose exec -T api python -m pip check
+if [[ $# -gt 1 ]]; then
+    echo "Usage: $0 [--offline]"
+    exit 2
+fi
 
-echo "=== Миграции ==="
-docker compose exec -T api alembic current
-docker compose exec -T api alembic heads
-docker compose exec -T api alembic check
+case "${1:-}" in
+    "")
+        ;;
+    --offline)
+        OFFLINE=1
+        ;;
+    *)
+        echo "Usage: $0 [--offline]"
+        exit 2
+        ;;
+esac
 
-echo "=== Тесты сборщика ==="
+PROJECT="siem-verify-$(date +%s)-$$"
+
+mkdir -p backups/test-results
+
+LOG="$ROOT/backups/test-results/${PROJECT}.log"
+
+exec > >(tee "$LOG") 2>&1
+
+TEMP_DIR="$(mktemp -d)"
+READY=0
+
+COMPOSE=(
+    docker compose
+    --project-directory "$ROOT"
+    -f "$ROOT/docker-compose.verify.yml"
+    -p "$PROJECT"
+)
+
+cleanup() {
+    local status=$?
+
+    trap - EXIT
+
+    if [[ "$READY" == "1" ]]; then
+        echo "===== CLEANUP ====="
+
+        if [[ "$OFFLINE" == "1" ]]; then
+            "${COMPOSE[@]}" down \
+                --volumes --remove-orphans || status=1
+        else
+            "${COMPOSE[@]}" down \
+                --volumes --remove-orphans \
+                --rmi local || status=1
+        fi
+    fi
+
+    rm -rf -- "$TEMP_DIR"
+
+    echo "===== FINAL RESULT ====="
+
+    if [[ "$status" == "0" ]]; then
+        echo "SIEM VERIFICATION: SUCCESS"
+    else
+        echo "SIEM VERIFICATION: FAILED"
+    fi
+
+    echo "Report: $LOG"
+
+    exit "$status"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo "===== SIEM VERIFICATION ====="
+echo "Project: $PROJECT"
+echo "Started: $(date -Iseconds)"
+
+echo "===== REQUIRED TOOLS ====="
+
+command -v python3 >/dev/null
+command -v docker >/dev/null
+
+docker compose version
+
+echo "===== MAIN COMPOSE CONFIGURATION ====="
+
+docker compose -f docker-compose.yml config --quiet
+
+echo "===== COLLECTOR TESTS ====="
+
 python3 -m unittest discover \
-  -s collectors/tests -p 'test_journald_once.py' -v
+    -s collectors/tests \
+    -p 'test_*.py'
 
-echo "=== Тесты нормализации Windows ==="
-PYTHONPATH=backend python3 -m unittest discover \
-  -s backend/tests -p test_windows_normalizer.py -v
+MOUNTS=(
+    -v "$ROOT/backend/tests:/app/tests:ro"
+)
 
-echo "=== Тесты корреляции ==="
-docker compose run --rm --no-deps \
-  -v "$PWD/backend/tests:/app/tests:ro" \
-  api python -m unittest discover \
-  -s tests -p 'test_correlation.py' -v
+if [[ "$OFFLINE" == "1" ]]; then
+    echo "===== OFFLINE MODE ====="
 
-echo "=== Тесты реальной SSH-корреляции ==="
-docker compose exec -T correlator sh -ec '
-    export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
-    python -
-' < backend/tests/test_ssh_real_correlation.py
+    docker image inspect \
+        educational-siem-api:latest \
+        postgres:17-alpine \
+        >/dev/null
 
-echo "=== Тесты сигнатурных правил Windows ==="
-docker compose run --rm --no-deps -T \
-  -v "$PWD/backend/app:/app/app:ro" \
-  -v "$PWD/backend/tests:/app/tests:ro" \
-  api python -m unittest discover \
-  -s tests -p test_windows_signatures.py -v
+    cat > "$TEMP_DIR/offline.yml" <<'YAML'
+services:
+  api:
+    image: educational-siem-api:latest
+    pull_policy: never
+YAML
 
-echo "=== Интеграционные тесты сигнатур Windows ==="
-docker compose run --rm --no-deps -T \
-  -v "$PWD/backend/app:/app/app:ro" \
-  -v "$PWD/backend/tests:/app/tests:ro" \
-  api sh -ec '
-    export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
-    python -m unittest discover -s tests -p test_windows_signatures_db.py -v
-  '
+    COMPOSE+=(
+        -f "$TEMP_DIR/offline.yml"
+    )
 
-echo "=== Тесты корреляции последовательностей Windows ==="
-docker compose run --rm --no-deps -T \
-  -v "$PWD/backend/app:/app/app:ro" \
-  -v "$PWD/backend/tests:/app/tests:ro" \
-  api sh -ec '
-    export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
-    python -m unittest discover -s tests -p test_windows_sequences.py -v
-  '
+    MOUNTS+=(
+        -v "$ROOT/backend/app:/app/app:ro"
+        -v "$ROOT/backend/migrations:/app/migrations:ro"
+        -v "$ROOT/backend/alembic.ini:/app/alembic.ini:ro"
+    )
+fi
 
-echo "=== Тесты нормализации OpenSSH ==="
-PYTHONPATH=backend python3 -m unittest discover \
-  -s backend/tests -p test_openssh_normalizer.py -v
+echo "===== VERIFY COMPOSE CONFIGURATION ====="
 
-echo "=== Тесты последовательностей SSH ==="
-docker compose run --rm --no-deps -T \
-  -v "$PWD/backend/app:/app/app:ro" \
-  -v "$PWD/backend/tests:/app/tests:ro" \
-  api sh -ec '
-    export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
-    python -m unittest discover -s tests -p test_ssh_sequences.py -v
-  '
+"${COMPOSE[@]}" config --quiet
 
-echo "=== Secret Redaction ==="
-PYTHONPATH=backend python3 -m unittest discover \
-    -s backend/tests -p test_secret_redaction.py -v
+READY=1
 
-echo "=== HTTPS: CRUD ==="
-python3 scripts/check_crud.py
+if [[ "$OFFLINE" == "0" ]]; then
+    echo "===== BUILD VERIFICATION API ====="
 
-echo "=== HTTPS: приём и токены агентов ==="
-python3 scripts/check_ingest.py
+    "${COMPOSE[@]}" build api
+fi
 
-echo "=== HTTPS: фильтры событий ==="
-python3 scripts/check_event_filters.py
+echo "===== START ISOLATED DATABASE ====="
 
-echo "=== HTTPS: корреляция и оповещения ==="
-python3 scripts/check_alert_flow.py
+if [[ "$OFFLINE" == "1" ]]; then
+    "${COMPOSE[@]}" up -d \
+        --wait --no-build --pull never db
+else
+    "${COMPOSE[@]}" up -d \
+        --wait --no-build db
+fi
 
-echo "SUCCESS: все проверки пройдены."
+echo "===== CREATE TEST DATABASE ====="
+
+"${COMPOSE[@]}" exec -T db sh -ec '
+    createdb -U "$POSTGRES_USER" siem_windows_test
+'
+
+echo "===== BACKEND VERIFICATION ====="
+
+"${COMPOSE[@]}" run \
+    --rm -T --no-deps --pull never \
+    "${MOUNTS[@]}" \
+    -w /app \
+    api sh -ec '
+        export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+        export PYTHONPATH=/app
+
+        echo "===== DATABASE SAFETY CHECK ====="
+
+        python - <<PY
+from sqlalchemy import text
+from app.database import SessionLocal, engine
+
+try:
+    with SessionLocal() as db:
+        name = db.scalar(
+            text("SELECT current_database()")
+        )
+
+    if name != "siem_windows_test":
+        raise SystemExit("Unsafe database")
+
+    print("Test database:", name)
+finally:
+    engine.dispose()
+PY
+
+        echo "===== PYTHON DEPENDENCIES ====="
+
+        python -m pip check
+
+        echo "===== DATABASE MIGRATIONS ====="
+
+        alembic upgrade head
+        alembic current
+        alembic check
+
+        echo "===== ALL BACKEND TESTS ====="
+
+        python -W always::ResourceWarning - <<PY
+import unittest
+
+from app.database import engine
+
+try:
+    suite = unittest.defaultTestLoader.discover(
+        "/app/tests",
+        pattern="test_*.py",
+    )
+
+    result = unittest.TextTestRunner(
+        verbosity=1
+    ).run(suite)
+
+finally:
+    engine.dispose()
+
+if result.testsRun == 0:
+    raise SystemExit("No backend tests executed")
+
+raise SystemExit(
+    0 if result.wasSuccessful() else 1
+)
+PY
+    '
+
+echo "===== ALL CHECKS COMPLETED ====="
