@@ -59,6 +59,13 @@ jobs:
       - name: Test PowerShell process detection
         run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_powershell_process_detection.py -v
 
+      - name: Test Linux Auditd collector
+        run: |
+          python -m unittest discover -s collectors/tests -p 'test_auditd*.py' -v
+
+      - name: Test Linux Auditd detection
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_linux_audit_detection.py -v
+
       - name: Build API
         run: docker compose build api
 
@@ -160,6 +167,16 @@ jobs:
             api sh -ec '
               python -m unittest discover -s tests -p test_ai_validator.py -v
               python -m unittest discover -s tests -p test_ai_quality.py -v
+            '
+
+      - name: Test Linux Auditd correlation
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              export PYTHONPATH=/app
+              python /app/tests/test_linux_audit_correlation.py
             '
 
       - name: Show database logs on failure

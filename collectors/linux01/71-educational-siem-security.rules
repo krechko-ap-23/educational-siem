@@ -1,0 +1,19 @@
+# Educational SIEM - identity management
+-w /etc/passwd -p wa -k siem_identity_change
+-w /etc/shadow -p wa -k siem_identity_change
+-w /etc/group -p wa -k siem_identity_change
+-w /etc/gshadow -p wa -k siem_identity_change
+
+# Privilege configuration
+-w /etc/sudoers -p wa -k siem_sudo_config
+-w /etc/sudoers.d/ -p wa -k siem_sudo_config
+
+# SSH configuration
+-w /etc/ssh/sshd_config -p wa -k siem_ssh_config
+-w /etc/ssh/sshd_config.d/ -p wa -k siem_ssh_config
+
+# System services
+-w /etc/systemd/system/ -p wa -k siem_systemd_config
+
+# Audit configuration
+-w /etc/audit/ -p wa -k siem_audit_config

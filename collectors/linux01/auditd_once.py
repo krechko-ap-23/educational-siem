@@ -26,7 +26,18 @@ LOCK_PATH = LOCAL_DIR / "auditd.lock"
 
 SIEM_URL = "https://siem.lab.test:9443/ingest/events"
 
-AUDIT_KEYS = {"siem_file_change", "siem_test_file"}
+AUDIT_KEY_CATEGORIES = {
+    "siem_file_change": "file_integrity",
+    "siem_test_file": "file_integrity",
+    "siem_identity_change": "identity_management",
+    "siem_sudo_config": "privilege_configuration",
+    "siem_ssh_config": "ssh_configuration",
+    "siem_systemd_config": "service_configuration",
+    "siem_audit_config": "audit_configuration",
+}
+
+AUDIT_KEYS = set(AUDIT_KEY_CATEGORIES)
+
 
 HEADER = re.compile(
     r"^type=(\w+) msg=audit\((\d+(?:\.\d+)?):(\d+)\):"
@@ -46,6 +57,33 @@ def field(text, name):
         text,
     )
     return match.group(1) if match else None
+
+
+def path_field(text, name):
+    match = re.search(
+        rf'(?:^|\s){re.escape(name)}="([^"]*)"',
+        text,
+    )
+
+    if match:
+        value = match.group(1)
+        return value if value not in ("", "(null)") else None
+
+    value = field(text, name)
+
+    if not value or value == "(null)":
+        return None
+
+    if re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", value):
+        try:
+            decoded = bytes.fromhex(value).decode("utf-8")
+
+            if "\x00" not in decoded:
+                return decoded
+        except (ValueError, UnicodeDecodeError):
+            pass
+
+    return value
 
 
 def username(uid):
@@ -103,12 +141,42 @@ def make_event(lines, audit_id, timestamp):
     if key not in AUDIT_KEYS:
         return None
 
-    path = None
+    cwd = next(
+        (
+            path_field(line, "cwd")
+            for line in lines
+            if line.startswith("type=CWD ")
+        ),
+        None,
+    )
+
+    path_records = []
 
     for line in lines:
-        if line.startswith("type=PATH "):
-            if field(line, "nametype") == "NORMAL":
-                path = field(line, "name")
+        if not line.startswith("type=PATH "):
+            continue
+
+        name = path_field(line, "name")
+        nametype = field(line, "nametype")
+
+        if not name or name == "(null)":
+            continue
+
+        path_records.append({
+            "path": name,
+            "nametype": nametype,
+            "item": field(line, "item"),
+        })
+
+    target_paths = list(dict.fromkeys(
+        record["path"]
+        for record in path_records
+        if record["nametype"] in {
+            "NORMAL", "CREATE", "DELETE"
+        }
+    ))
+
+    path = target_paths[0] if target_paths else None
 
     program = field(syscall_record, "comm")
     executable = field(syscall_record, "exe")
@@ -135,7 +203,11 @@ def make_event(lines, audit_id, timestamp):
             "service": "auditd",
             "audit_id": audit_id,
             "audit_key": key,
+            "audit_category": AUDIT_KEY_CATEGORIES[key],
             "path": path,
+            "paths": target_paths,
+            "cwd": cwd,
+            "path_records": path_records,
             "program": program,
             "executable": executable,
             "syscall": syscall,

@@ -223,7 +223,51 @@ POWERSHELL_RULES = (
     ),
 )
 
-ALL_RULES = EXISTING_RULES + WINDOWS_SIGNATURES + WINDOWS_SEQUENCES + SSH_SEQUENCES + POWERSHELL_RULES
+LINUX_AUDIT_RULES = (
+    Rule(
+        id="linux_identity_change_v1",
+        title="Изменение файлов учётных записей Linux",
+        source="linux.auditd",
+        description="Успешные операции аудита записи или изменения атрибутов файлов учётных записей и групп.",
+        severity="medium",
+        method="signature",
+    ),
+    Rule(
+        id="linux_sudo_config_change_v1",
+        title="Операции с конфигурацией sudo",
+        source="linux.auditd",
+        description="Успешные аудитируемые операции с файлами и каталогами конфигурации sudo.",
+        severity="high",
+        method="signature",
+    ),
+    Rule(
+        id="linux_ssh_config_change_v1",
+        title="Операции с конфигурацией SSH",
+        source="linux.auditd",
+        description="Успешные аудитируемые операции с конфигурацией SSH-сервера.",
+        severity="high",
+        method="signature",
+    ),
+    Rule(
+        id="linux_systemd_config_change_v1",
+        title="Операции с конфигурацией Systemd",
+        source="linux.auditd",
+        description="Успешные аудитируемые операции в каталоге системных служб.",
+        severity="medium",
+        method="signature",
+    ),
+    Rule(
+        id="linux_audit_config_change_v1",
+        title="Операции с конфигурацией Auditd",
+        source="linux.auditd",
+        description="Успешные аудитируемые операции с файлами конфигурации аудита Linux.",
+        severity="high",
+        method="signature",
+    ),
+)
+
+
+ALL_RULES = EXISTING_RULES + WINDOWS_SIGNATURES + WINDOWS_SEQUENCES + SSH_SEQUENCES + POWERSHELL_RULES + LINUX_AUDIT_RULES
 
 RULES_BY_ID = {
     rule.id: rule
