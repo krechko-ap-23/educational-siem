@@ -73,7 +73,7 @@ services:
   proxy:
     image: caddy:2-alpine
     container_name: siem-proxy
-    restart: "no"
+    restart: unless-stopped
 
     ports:
       - "${SIEM_BIND_IP:-127.0.0.1}:${SIEM_HTTPS_PORT:-9443}:443"
