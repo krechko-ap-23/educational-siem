@@ -1,3 +1,9 @@
+from threading import Lock
+from fastapi.responses import JSONResponse
+from app.ai.service import explain_alert
+from app.ai.context import ContextError
+from app.database import SessionLocal
+from app.rule_catalog import ALL_RULES
 import hashlib
 import hmac
 import json
@@ -432,7 +438,10 @@ def rules_page(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="rules.html",
-        context={"active_page": "rules"},
+        context={
+            "active_page": "rules",
+            "rules": ALL_RULES,
+        },
         headers={"Cache-Control": "no-store"},
     )
 
@@ -617,6 +626,7 @@ def incident_page(
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),
+            "ai_csrf_token": ai_csrf_token(token),
             "status_history": db.scalars(
                 select(AlertStatusHistory)
                 .where(AlertStatusHistory.alert_id == alert_id)
@@ -627,8 +637,81 @@ def incident_page(
             "Cache-Control": "no-store",
             "Content-Security-Policy": (
                 "default-src 'none'; style-src 'self'; "
+                "script-src 'self'; connect-src 'self'; "
                 "form-action 'self'; base-uri 'none'; "
                 "frame-ancestors 'none'"
             ),
         },
     )
+
+
+AI_GENERATION_LOCK = Lock()
+
+
+def ai_csrf_token(session_token: str) -> str:
+    return hmac.digest(
+        session_token.encode("utf-8"),
+        b"incident-ai-explain",
+        "sha256",
+    ).hex()
+
+
+@router.post("/alerts/{alert_id}/explain")
+def incident_explain(alert_id: UUID, request: Request):
+    origin, _, _ = settings()
+
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        raise HTTPException(
+            401,
+            "Войдите в интерфейс",
+        )
+
+    require_origin(request, origin)
+
+    supplied_csrf = request.headers.get(
+        "X-CSRF-Token", ""
+    )
+
+    if not secrets.compare_digest(
+        supplied_csrf.encode("utf-8"),
+        ai_csrf_token(token).encode("ascii"),
+    ):
+        raise HTTPException(
+            403,
+            "Запрос отклонён",
+        )
+
+    if not AI_GENERATION_LOCK.acquire(blocking=False):
+        raise HTTPException(
+            429,
+            "Модель уже анализирует другой инцидент",
+        )
+
+    try:
+        with SessionLocal() as db:
+            if db.get(Alert, alert_id) is None:
+                raise HTTPException(
+                    404,
+                    "Инцидент не найден",
+                )
+
+            try:
+                result = explain_alert(db, alert_id)
+            except ContextError:
+                raise HTTPException(
+                    422,
+                    "Не удалось сформировать контекст",
+                ) from None
+
+        return JSONResponse(
+            content=result,
+            headers={
+                "Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    finally:
+        AI_GENERATION_LOCK.release()

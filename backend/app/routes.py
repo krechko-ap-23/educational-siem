@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from app.auth import require_admin
+from app.secret_redaction import redact_secrets
 from app.database import get_db
 from app.models import Agent,Alert, Event, Server
 from app.schemas import (
@@ -66,7 +67,14 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema, *, 
         body: create_schema,
         db: Session = Depends(get_db),
     ):
-        record = model(**body.model_dump())
+        data = body.model_dump()
+
+        if model is Event:
+            for field in ("message", "payload"):
+                if field in data:
+                    data[field] = redact_secrets(data[field])
+
+        record = model(**data)
         db.add(record)
         commit(db)
         db.refresh(record)
@@ -114,6 +122,11 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema, *, 
     ):
         record = get_record(db, model, record_id)
         changes = body.model_dump(exclude_unset=True)
+
+        if model is Event:
+            for field in ("message", "payload"):
+                if field in changes:
+                    changes[field] = redact_secrets(changes[field])
 
         for field, value in changes.items():
             if value is None and not model.__table__.columns[field].nullable:

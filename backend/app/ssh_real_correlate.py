@@ -8,20 +8,54 @@ from app.database import SessionLocal
 RULE_ID = "ssh_real_failed_login_v1"
 
 FIND_WINDOWS = text("""
-WITH hits AS (
+WITH raw_hits AS (
     SELECT
         e.id,
+        e.agent_id,
         a.server_id,
         e.occurred_at,
-        e.payload->>'src_ip' AS src_ip
+        e.source,
+        e.payload->>'src_ip' AS src_ip,
+        e.payload->>'log_name' AS log_name,
+        e.payload->>'record_id' AS record_id
     FROM events e
     JOIN agents a ON a.id = e.agent_id
-    WHERE e.source = 'linux.journald'
+    WHERE e.source IN (
+        'linux.journald',
+        'windows.openssh'
+    )
       AND e.payload->>'event_type' = 'authentication_failure'
       AND e.payload->>'service' = 'ssh'
       AND e.payload->>'outcome' = 'failure'
       AND e.payload->>'synthetic' = 'false'
       AND NULLIF(btrim(e.payload->>'src_ip'), '') IS NOT NULL
+),
+ranked_hits AS (
+    SELECT
+        *,
+        row_number() OVER (
+            PARTITION BY
+                agent_id,
+                source,
+                CASE
+                    WHEN source = 'windows.openssh'
+                      AND record_id ~ '^[0-9]+$'
+                      AND log_name IS NOT NULL
+                    THEN log_name || ':' || record_id
+                    ELSE id::text
+                END
+            ORDER BY occurred_at, id
+        ) AS duplicate_rank
+    FROM raw_hits
+),
+hits AS (
+    SELECT
+        id,
+        server_id,
+        occurred_at,
+        src_ip
+    FROM ranked_hits
+    WHERE duplicate_rank = 1
 ),
 candidate_windows AS (
     SELECT

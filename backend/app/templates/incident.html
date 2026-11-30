@@ -84,6 +84,48 @@
 </form>
 {% endif %}
 
+
+<section class="ai-panel"
+         id="ai-analysis"
+         data-alert-id="{{ alert.id }}"
+         data-csrf-token="{{ ai_csrf_token }}">
+
+    <div class="ai-eyebrow">
+        AI ASSISTED INCIDENT ANALYSIS
+    </div>
+
+    <h2>Интеллектуальный анализ инцидента</h2>
+
+    <p class="ai-description">
+        Локальная языковая модель формирует гипотезы
+        и рекомендации на основе связанных событий.
+        Подтверждённые сведения извлекаются из базы данных.
+    </p>
+
+    <div class="ai-model-label">
+        Qwen2.5 3B · Ollama · Local inference
+    </div>
+
+    <button type="button" id="ai-explain-btn"
+            class="ai-button">
+        Объяснить с помощью ИИ
+    </button>
+
+    <p id="ai-status" role="status" aria-live="polite">
+        Анализ ещё не выполнялся.
+    </p>
+
+    <div id="ai-result" hidden></div>
+
+    <p class="ai-disclaimer">
+        Результат носит рекомендательный характер.
+        Гипотезы модели требуют проверки аналитиком.
+    </p>
+
+</section>
+
+<script src="/ui/static/js/ai.js?v=2" defer></script>
+
 <h2>История изменений статуса</h2>
 
 {% if status_history %}

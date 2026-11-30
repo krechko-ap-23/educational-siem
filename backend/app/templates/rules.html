@@ -3,37 +3,90 @@
 {% block page_title %}Правила обнаружения{% endblock %}
 
 {% block content %}
+
+<p>
+    Всего правил: <strong>{{ rules | length }}</strong>
+</p>
+
+<p>
+    Каталог правил обнаружения и корреляции событий
+    информационной безопасности.
+</p>
+
 <div class="evidence-timeline">
+
+{% for rule in rules %}
+
     <article class="evidence-card">
-        <h2>Неудачные входы Windows</h2>
-        <p><code>windows_failed_login_v1</code></p>
+
+        <h2>{{ rule.title }}</h2>
+
+        <p><code>{{ rule.id }}</code></p>
+
         <dl>
-            <dt>Источник</dt>
-            <dd><code>windows.security</code>, журнал Security, событие 4625</dd>
-            <dt>Порог и окно</dt>
-            <dd>Не менее 5 событий за 5 минут</dd>
-            <dt>Группировка</dt>
-            <dd>Сервер и учётная запись (домен и имя пользователя)</dd>
-            <dt>Условия</dt>
-            <dd>Учебные записи исключаются. Учитываются типы входа 2, 3, 10 и 11.
-                Повторы с одинаковым номером записи одного агента учитываются один раз.</dd>
+            <dt>Источник событий</dt>
+            <dd>{{ rule.source }}</dd>
+
+            <dt>Метод обнаружения</dt>
+            <dd>
+                {% if rule.method == "signature" %}
+                    Сигнатурный
+                {% elif rule.method == "sequence" %}
+                    Корреляция последовательностей
+                {% else %}
+                    Пороговая корреляция
+                {% endif %}
+            </dd>
+
+            <dt>Рекомендуемая критичность</dt>
+            <dd>
+                {% if rule.severity == "high" %}
+                    Высокая
+                {% else %}
+                    Средняя
+                {% endif %}
+            </dd>
+
+            <dt>Условие обнаружения</dt>
+            <dd>{{ rule.description }}</dd>
+
+            {% if rule.event_id %}
+                <dt>Event ID</dt>
+                <dd>{{ rule.event_id }}</dd>
+            {% endif %}
+
+            {% if rule.event_type %}
+                <dt>Тип события</dt>
+                <dd>
+                    <code>{{ rule.event_type }}</code>
+                </dd>
+            {% endif %}
+
+            {% if rule.group_sid %}
+                <dt>SID группы</dt>
+                <dd>{{ rule.group_sid }}</dd>
+            {% endif %}
+
+            <dt>Состояние</dt>
+            <dd>
+                {% if rule.method == "signature" %}
+                    Активно
+                {% else %}
+                    Реализовано
+                {% endif %}
+            </dd>
         </dl>
-        <p><a href="/ui/alerts?q=windows_failed_login_v1">Оповещения по правилу Windows</a></p>
+
+        <p>
+            <a href="/ui/alerts?q={{ rule.id }}">
+                Оповещения по правилу
+            </a>
+        </p>
+
     </article>
-    <article class="evidence-card">
-        <h2>Неудачные входы SSH</h2>
-        <p><code>ssh_failed_login_v1</code></p>
-        <dl>
-            <dt>Источник</dt>
-            <dd><code>linux.journald</code>, служба SSH</dd>
-            <dt>Порог и окно</dt>
-            <dd>Не менее 5 событий за 2 минуты</dd>
-            <dt>Группировка</dt>
-            <dd>Сервер и IP-адрес источника</dd>
-            <dt>Условия</dt>
-            <dd>Учитываются учебные отказы аутентификации с указанным IP-адресом источника.</dd>
-        </dl>
-        <p><a href="/ui/alerts?q=ssh_failed_login_v1">Оповещения по правилу SSH</a></p>
-    </article>
+
+{% endfor %}
+
 </div>
+
 {% endblock %}

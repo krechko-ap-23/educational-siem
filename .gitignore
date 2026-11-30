@@ -26,3 +26,14 @@ certs/
 /backups/
 *.bak.*
 *.dump
+
+# Scientific research artifacts
+/experiments/
+/article-final-results/
+
+# Local offline configuration
+/docker-compose.offline.yml
+
+# Database backups and archives
+*.tar.gz
+*.dump

@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import Agent, Event
 from app.schemas import EventIngest, EventRead
+from app.windows_normalizer import normalize_windows_event
+from app.secret_redaction import redact_secrets
 
 
 router = APIRouter(prefix="/ingest", tags=["ingest"])
@@ -111,9 +113,19 @@ def ingest_event(
                 )
 
     agent_id = agent.id
+    event_data = body.model_dump()
+
+    event_data["payload"] = normalize_windows_event(
+        body.source,
+        event_data["payload"],
+    )
+
+    event_data["message"] = redact_secrets(event_data["message"])
+    event_data["payload"] = redact_secrets(event_data["payload"])
+
     event = Event(
         agent_id=agent_id,
-        **body.model_dump(),
+        **event_data,
     )
     db.add(event)
     agent.last_seen_at = datetime.now(timezone.utc)
@@ -151,8 +163,8 @@ def ingest_event(
                 existing.source != body.source
                 or existing.occurred_at != body.occurred_at
                 or existing.severity != body.severity
-                or existing.message != body.message
-                or existing.payload != body.payload
+                or existing.message != event_data["message"]
+                or existing.payload != event_data["payload"]
             ):
                 raise HTTPException(
                     status_code=409,
@@ -191,8 +203,8 @@ def ingest_event(
         if (
             existing.occurred_at != body.occurred_at
             or existing.severity != body.severity
-            or existing.message != body.message
-            or existing.payload != body.payload
+            or existing.message != event_data["message"]
+            or existing.payload != event_data["payload"]
         ):
             raise HTTPException(
                 status_code=409,

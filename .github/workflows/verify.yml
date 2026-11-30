@@ -34,6 +34,31 @@ jobs:
           python -m unittest discover \
             -s collectors/tests -p 'test_journald_once.py' -v
 
+      - name: Test Windows normalizer
+        run: |
+          PYTHONPATH=backend python -m unittest discover \
+            -s backend/tests -p test_windows_normalizer.py -v
+
+      - name: Test OpenSSH normalizer
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_openssh_normalizer.py -v
+
+      - name: Test secret redaction
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_secret_redaction.py -v
+
+      - name: Test PowerShell normalizer
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_powershell_normalizer.py -v
+
+      - name: Test PowerShell assembler
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_powershell_assembler.py -v
+
+      - name: Test PowerShell detection
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_powershell_detection.py -v
+
+      - name: Test PowerShell process detection
+        run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_powershell_process_detection.py -v
+
       - name: Build API
         run: docker compose build api
 
@@ -74,6 +99,67 @@ jobs:
               export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
               alembic upgrade head
               python -m unittest discover -s tests -p test_windows_correlation.py -v
+            '
+
+      - name: Test real SSH correlation
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              python -m unittest discover -s tests -p test_ssh_real_correlation.py -v
+            '
+
+      - name: Test Windows signatures
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api python -m unittest discover \
+            -s tests -p test_windows_signatures.py -v
+
+      - name: Test Windows signatures database
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              python -m unittest discover -s tests -p test_windows_signatures_db.py -v
+            '
+
+      - name: Test Windows sequences
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              python -m unittest discover -s tests -p test_windows_sequences.py -v
+            '
+
+      - name: Test SSH sequences
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              python -m unittest discover -s tests -p test_ssh_sequences.py -v
+            '
+
+      - name: Test PowerShell correlation
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
+              python -m unittest discover -s tests -p test_powershell_correlation.py -v
+            '
+
+      - name: Test AI validation and quality
+        run: |
+          docker compose run --rm -T \
+            -v "$PWD/backend/tests:/app/tests:ro" \
+            api sh -ec '
+              python -m unittest discover -s tests -p test_ai_validator.py -v
+              python -m unittest discover -s tests -p test_ai_quality.py -v
             '
 
       - name: Show database logs on failure

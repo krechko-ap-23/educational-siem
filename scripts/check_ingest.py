@@ -1,3 +1,4 @@
+import os
 import json
 import ssl
 from datetime import datetime, timezone
@@ -11,8 +12,11 @@ from uuid import uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "https://localhost:9443"
-admin_token = getpass("Введите SIEM_ADMIN_TOKEN (ввод скрыт): ")
+BASE = "https://siem.lab.test:9443"
+admin_token = (
+    os.environ.get("SIEM_ADMIN_TOKEN")
+    or getpass("Введите SIEM_ADMIN_TOKEN (ввод скрыт): ")
+).strip()
 
 if len(admin_token) < 32:
     raise SystemExit("Токен должен содержать не менее 32 символов.")

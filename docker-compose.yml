@@ -55,6 +55,10 @@ services:
           python -m app.windows_correlate --apply || exit 1
           python -m app.nginx_correlate --apply || exit 1
           python -m app.ssh_real_correlate --apply || exit 1
+          python -m app.windows_security_correlate --apply --since 2026-11-24T19:56:57Z || exit 1
+          python -m app.windows_sequence_correlate --apply --since 2026-11-24T19:59:00Z || exit 1
+          python -m app.ssh_sequence_correlate --apply --since 2026-11-24T20:15:53Z || exit 1
+          python -m app.powershell_correlate --apply --since 2026-11-24T21:11:32Z || exit 1
           sleep 60
         done
 
