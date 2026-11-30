@@ -339,6 +339,46 @@ NGINX_SECURITY_RULES = (
 )
 
 
+
+DOCKER_RULES = (
+    Rule(
+        id="docker_container_created_v1",
+        title="Создание Docker-контейнера",
+        source="docker.container",
+        description="Регистрация создания контейнера. "
+                    "Не является самостоятельным доказательством атаки.",
+        severity="low",
+        method="signature",
+    ),
+    Rule(
+        id="docker_container_destroyed_v1",
+        title="Удаление Docker-контейнера",
+        source="docker.container",
+        description="Обнаружение удаления контейнера Docker.",
+        severity="medium",
+        method="signature",
+    ),
+    Rule(
+        id="docker_container_abnormal_exit_v1",
+        title="Аномальное завершение Docker-контейнера",
+        source="docker.container",
+        description="Ненулевой код завершения, кроме 137 и 143, "
+                    "либо событие OOM.",
+        severity="medium",
+        method="signature",
+    ),
+    Rule(
+        id="docker_container_restart_burst_v1",
+        title="Серия перезапусков Docker-контейнера",
+        source="docker.container",
+        description="Не менее трёх событий restart за 300 секунд. "
+                    "Совпадение сервера и идентификатора контейнера.",
+        severity="high",
+        method="threshold",
+    ),
+)
+
+
 ALL_RULES = (
     EXISTING_RULES
     + WINDOWS_SIGNATURES
@@ -348,6 +388,7 @@ ALL_RULES = (
     + LINUX_AUDIT_RULES
     + LINUX_SUDO_RULES
     + NGINX_SECURITY_RULES
+    + DOCKER_RULES
 )
 
 RULES_BY_ID = {

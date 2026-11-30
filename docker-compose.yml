@@ -62,6 +62,7 @@ services:
           python -m app.linux_audit_correlate --apply --since "${SIEM_LINUX_AUDIT_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           python -m app.linux_sudo_correlate --apply --since "${SIEM_LINUX_SUDO_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           python -m app.nginx_security_correlate --apply --since "${SIEM_NGINX_SECURITY_SINCE:-1970-01-01T00:00:00Z}" || exit 1
+          python -m app.docker_security_correlate --apply --since "${SIEM_DOCKER_SECURITY_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           sleep 60
         done
 

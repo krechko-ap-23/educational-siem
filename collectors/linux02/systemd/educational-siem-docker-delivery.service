@@ -1,0 +1,29 @@
+[Unit]
+Description=Educational SIEM Docker Events Delivery
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+
+UMask=0077
+Environment=PYTHONUNBUFFERED=1
+
+StateDirectory=educational-siem-docker-events
+StateDirectoryMode=0700
+
+ExecStart=/usr/bin/python3 /opt/educational-siem/docker-events/docker_events_agent.py deliver
+
+Restart=always
+RestartSec=5s
+TimeoutStopSec=20s
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

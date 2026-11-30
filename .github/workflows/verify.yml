@@ -69,6 +69,9 @@ jobs:
       - name: Test Nginx normalization
         run: python -m unittest discover -s collectors/tests -p test_nginx_normalization.py -v
 
+      - name: Test Docker Events collectors
+        run: python -m unittest discover -s collectors/tests -p 'test_docker_events*.py' -v
+
       - name: Test Linux Auditd detection
         run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_linux_audit_detection.py -v
 
@@ -81,6 +84,11 @@ jobs:
         run: |
           PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_nginx_detection.py -v
           PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_nginx_groups.py -v
+
+      - name: Test Docker detection and grouping
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_docker_detection.py -v
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_docker_groups.py -v
 
       - name: Build API
         run: docker compose build api
@@ -195,6 +203,7 @@ jobs:
               python /app/tests/test_linux_audit_correlation.py
               python /app/tests/test_linux_sudo_correlation.py
               python /app/tests/test_nginx_security_correlation.py
+              python /app/tests/test_docker_security_correlation.py
             '
 
       - name: Show database logs on failure
