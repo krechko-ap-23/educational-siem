@@ -267,7 +267,51 @@ LINUX_AUDIT_RULES = (
 )
 
 
-ALL_RULES = EXISTING_RULES + WINDOWS_SIGNATURES + WINDOWS_SEQUENCES + SSH_SEQUENCES + POWERSHELL_RULES + LINUX_AUDIT_RULES
+LINUX_SUDO_RULES = (
+    Rule(
+        id="linux_sudo_root_command_v1",
+        title="Принятие команды sudo от имени root",
+        source="linux.journald",
+        description="Регистрация разрешённой команды sudo от имени root. Не является самостоятельным доказательством атаки.",
+        severity="low",
+        method="signature",
+    ),
+    Rule(
+        id="linux_sudo_access_denied_v1",
+        title="Отказ в предоставлении привилегий sudo",
+        source="linux.journald",
+        description="Обнаружение отказа в доступе согласно политике sudo.",
+        severity="medium",
+        method="signature",
+    ),
+    Rule(
+        id="linux_sudo_failed_auth_v1",
+        title="Серия ошибок аутентификации sudo",
+        source="linux.journald",
+        description="Три отдельные ошибки аутентификации за 120 секунд. Совпадение сервера, агента и пользователя.",
+        severity="medium",
+        method="threshold",
+    ),
+    Rule(
+        id="linux_sudo_failed_then_root_v1",
+        title="Открытие root-сессии после серии отказов sudo",
+        source="linux.journald",
+        description="Три ошибки за 120 секунд и открытие root-сессии в течение следующих 300 секунд. Совпадение сервера, агента и пользователя.",
+        severity="high",
+        method="sequence",
+    ),
+)
+
+
+ALL_RULES = (
+    EXISTING_RULES
+    + WINDOWS_SIGNATURES
+    + WINDOWS_SEQUENCES
+    + SSH_SEQUENCES
+    + POWERSHELL_RULES
+    + LINUX_AUDIT_RULES
+    + LINUX_SUDO_RULES
+)
 
 RULES_BY_ID = {
     rule.id: rule

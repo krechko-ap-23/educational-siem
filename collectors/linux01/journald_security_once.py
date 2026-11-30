@@ -16,6 +16,11 @@ from urllib.request import (
 )
 
 from journald_once import LOCAL_DIR, PROJECT_DIR, normalize
+from sudo_normalizer import (
+    normalize_sudo,
+    sanitize_sudo_message,
+)
+
 
 
 SIEM_URL = "https://siem.lab.test:9443/ingest/events"
@@ -92,30 +97,7 @@ def security_fields(source, message):
 
         return fields
 
-    fields = {
-        "service": "sudo",
-        "event_type": "sudo_log",
-        "synthetic": False,
-    }
-
-    match = re.match(
-        r"^(\S+)\s*:\s*TTY=.*?;\s*"
-        r"PWD=.*?;\s*USER=(\S+)\s*;\s*"
-        r"COMMAND=(.+)$",
-        message,
-    )
-
-    if match:
-        username, target_user, command = match.groups()
-
-        fields.update({
-            "event_type": "sudo_command",
-            "username": username,
-            "target_user": target_user,
-            "command": command,
-        })
-
-    return fields
+    return normalize_sudo(message)
 
 
 def save_cursor(path, cursor):
@@ -179,6 +161,11 @@ def collect():
             event["payload"].update(
                 security_fields(source, event["message"])
             )
+
+            if source == "sudo":
+                event["message"] = sanitize_sudo_message(
+                    event["message"]
+                )
 
             event["payload"]["journal_stream"] = source
 

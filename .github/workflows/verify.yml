@@ -63,8 +63,16 @@ jobs:
         run: |
           python -m unittest discover -s collectors/tests -p 'test_auditd*.py' -v
 
+      - name: Test sudo normalizer
+        run: python -m unittest discover -s collectors/tests -p test_sudo_normalizer.py -v
+
       - name: Test Linux Auditd detection
         run: PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_linux_audit_detection.py -v
+
+      - name: Test Linux sudo detection and grouping
+        run: |
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_linux_sudo_detection.py -v
+          PYTHONPATH=backend python -m unittest discover -s backend/tests -p test_linux_sudo_groups.py -v
 
       - name: Build API
         run: docker compose build api
@@ -177,6 +185,7 @@ jobs:
               export DATABASE_URL="${DATABASE_URL%/*}/siem_windows_test"
               export PYTHONPATH=/app
               python /app/tests/test_linux_audit_correlation.py
+              python /app/tests/test_linux_sudo_correlation.py
             '
 
       - name: Show database logs on failure

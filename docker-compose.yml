@@ -60,6 +60,7 @@ services:
           python -m app.ssh_sequence_correlate --apply --since 2026-11-24T20:15:53Z || exit 1
           python -m app.powershell_correlate --apply --since 2026-11-24T21:11:32Z || exit 1
           python -m app.linux_audit_correlate --apply --since "${SIEM_LINUX_AUDIT_SINCE:-1970-01-01T00:00:00Z}" || exit 1
+          python -m app.linux_sudo_correlate --apply --since "${SIEM_LINUX_SUDO_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           sleep 60
         done
 
