@@ -38,6 +38,9 @@ ALERTS_PAGE_SIZE = 20
 CLOSURE_NOTE_LIMIT = 500
 AlertStatusFilter = Literal["new", "in_progress", "closed"]
 AlertSearch = Annotated[str, Query(max_length=255)]
+AlertPriorityFilter = Literal["", "critical", "high", "medium", "low", "info", "unknown"]
+AlertKindFilter = Literal["", "synthetic", "collected"]
+AlertPeriodFilter = Literal["", "1h", "24h", "7d", "30d"]
 STATUS_TRANSITIONS = {"new": "in_progress", "in_progress": "closed"}
 login_attempts: deque[float] = deque()
 sessions: dict[str, float] = {}
@@ -153,14 +156,34 @@ def overview(request: Request, db: Session = Depends(get_db)):
     )
 
 
-def alert_list_query(status: AlertStatusFilter | None, page: int, search: str = "") -> str:
+def alert_list_query(
+    status: AlertStatusFilter | None,
+    page: int,
+    search: str = "",
+    priority: str = "",
+    kind: str = "",
+    period: str = "",
+) -> str:
     params = {}
+
     if status is not None:
         params["status"] = status
+
     if page > 1:
         params["page"] = page
+
     if search:
         params["q"] = search
+
+    if priority:
+        params["priority"] = priority
+
+    if kind:
+        params["kind"] = kind
+
+    if period:
+        params["period"] = period
+
     return f"?{urlencode(params)}" if params else ""
 
 
@@ -171,51 +194,198 @@ def alerts_page(
     status: AlertStatusFilter | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     q: AlertSearch = "",
+    priority: AlertPriorityFilter = "",
+    kind: AlertKindFilter = "",
+    period: AlertPeriodFilter = "",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
+
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
     search = q.strip()
-    offset = (page - 1) * ALERTS_PAGE_SIZE
-    statement = select(Alert).order_by(Alert.created_at.desc(), Alert.id.desc())
-    if status is not None:
-        statement = statement.where(Alert.status == status)
+
+    rules = {
+        rule.id: rule
+        for rule in ALL_RULES
+    }
+
+    conditions = []
+
     if search:
-        statement = statement.where(or_(
+        term = search.casefold()
+
+        matching_rules = [
+            rule.id
+            for rule in ALL_RULES
+            if term in rule.title.casefold()
+            or term == rule.severity.casefold()
+        ]
+
+        search_conditions = [
             Alert.rule_id.icontains(search, autoescape=True),
             Alert.subject_key.icontains(search, autoescape=True),
             Alert.src_ip.icontains(search, autoescape=True),
-        ))
+            Server.hostname.icontains(search, autoescape=True),
+        ]
+
+        if matching_rules:
+            search_conditions.append(
+                Alert.rule_id.in_(matching_rules)
+            )
+
+        conditions.append(or_(*search_conditions))
+
+    if priority == "unknown":
+        conditions.append(
+            ~Alert.rule_id.in_(list(rules))
+        )
+    elif priority:
+        rule_ids = [
+            rule.id for rule in ALL_RULES
+            if rule.severity == priority
+        ]
+
+        conditions.append(
+            Alert.rule_id.in_(rule_ids)
+        )
+
+    if kind:
+        conditions.append(
+            Alert.synthetic.is_(kind == "synthetic")
+        )
+
+    periods = {
+        "1h": timedelta(hours=1),
+        "24h": timedelta(hours=24),
+        "7d": timedelta(days=7),
+        "30d": timedelta(days=30),
+    }
+
+    if period:
+        now = datetime.now(timezone.utc)
+
+        conditions.extend([
+            Alert.created_at >= now - periods[period],
+            Alert.created_at < now,
+        ])
+
+    def query_for(target_status, target_page, text=search):
+        return alert_list_query(
+            target_status,
+            target_page,
+            text,
+            priority,
+            kind,
+            period,
+        )
+
+    status_statement = (
+        select(Alert.status, func.count())
+        .select_from(Alert)
+        .outerjoin(Server, Server.id == Alert.server_id)
+        .where(*conditions)
+        .group_by(Alert.status)
+    )
+
+    status_counts = dict(
+        db.execute(status_statement).all()
+    )
+
+    total_all = sum(status_counts.values())
+
+    total = (
+        status_counts.get(status, 0)
+        if status is not None
+        else total_all
+    )
+
+    total_pages = max(
+        1,
+        (total + ALERTS_PAGE_SIZE - 1) // ALERTS_PAGE_SIZE,
+    )
+
+    if page > total_pages:
+        return RedirectResponse(
+            f"/ui/alerts{query_for(status, total_pages)}",
+            status_code=303,
+        )
+
+    statement = (
+        select(Alert)
+        .outerjoin(Server, Server.id == Alert.server_id)
+        .where(*conditions)
+        .order_by(
+            Alert.created_at.desc(),
+            Alert.id.desc(),
+        )
+    )
+
+    if status is not None:
+        statement = statement.where(Alert.status == status)
+
+    offset = (page - 1) * ALERTS_PAGE_SIZE
 
     alerts = []
+
     if offset <= 2**63 - 1:
-        alerts = db.scalars(statement.offset(offset).limit(ALERTS_PAGE_SIZE + 1)).all()
+        alerts = db.scalars(
+            statement.offset(offset).limit(ALERTS_PAGE_SIZE + 1)
+        ).all()
+
     if page > 1 and not alerts:
-        total = db.scalar(select(func.count()).select_from(statement.order_by(None).subquery()))
-        last_page = max(1, (total + ALERTS_PAGE_SIZE - 1) // ALERTS_PAGE_SIZE)
-        target_page = min(page - 1, last_page)
-        return RedirectResponse(f"/ui/alerts{alert_list_query(status, target_page, search)}", status_code=303)
+        return RedirectResponse(
+            f"/ui/alerts{query_for(status, page - 1)}",
+            status_code=303,
+        )
+
+    displayed = alerts[:ALERTS_PAGE_SIZE]
+
+    server_ids = {
+        alert.server_id
+        for alert in displayed
+    }
+
+    server_names = {}
+
+    if server_ids:
+        server_names = dict(
+            db.execute(
+                select(Server.id, Server.hostname)
+                .where(Server.id.in_(server_ids))
+            ).all()
+        )
 
     return templates.TemplateResponse(
         request=request,
         name="alerts.html",
         context={
             "active_page": "alerts",
-            "alerts": alerts[:ALERTS_PAGE_SIZE],
+            "alerts": displayed,
+            "rules": rules,
+            "server_names": server_names,
             "selected_status": status,
+            "status_counts": status_counts,
+            "total_all": total_all,
+            "total": total,
+            "total_pages": total_pages,
             "page_number": page,
-            "filter_query": alert_list_query(status, page, search),
+            "start_row": offset + 1 if displayed else 0,
+            "end_row": offset + len(displayed),
+            "filter_query": query_for(status, page),
             "has_next_page": len(alerts) > ALERTS_PAGE_SIZE,
             "search": search,
+            "priority_filter": priority,
+            "kind_filter": kind,
+            "period_filter": period,
             "status_queries": {
-                value: alert_list_query(value, 1, search)
+                value: query_for(value, 1)
                 for value in (None, "new", "in_progress", "closed")
             },
-            "clear_search_query": alert_list_query(status, 1),
-            "previous_query": alert_list_query(status, page - 1, search),
-            "next_query": alert_list_query(status, page + 1, search),
+            "clear_search_query": query_for(status, 1, ""),
+            "previous_query": query_for(status, page - 1),
+            "next_query": query_for(status, page + 1),
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -328,6 +498,9 @@ async def incident_status(
     page: Annotated[int, Query(ge=1)] = 1,
     q: AlertSearch = "",
     from_lab: bool = False,
+    priority: AlertPriorityFilter = "",
+    kind: AlertKindFilter = "",
+    period: AlertPeriodFilter = "",
 ):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
@@ -366,7 +539,7 @@ async def incident_status(
     await run_in_threadpool(
         change_alert_status, db, alert_id, previous_status, new_status, closure_note or None,
     )
-    filter_query = "?from_lab=1" if from_lab else alert_list_query(status, page, q.strip())
+    filter_query = "?from_lab=1" if from_lab else alert_list_query(status, page, q.strip(), priority, kind, period)
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
@@ -451,32 +624,171 @@ def lab_page(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/rules")
-def rules_page(request: Request):
+def rules_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=255)] = "",
+    priority: Annotated[str, Query(max_length=32)] = "",
+    method: Annotated[str, Query(max_length=32)] = "",
+    source: Annotated[str, Query(max_length=255)] = "",
+):
     settings()
     token = request.cookies.get(COOKIE, "")
+
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
+
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=24)
+
+    rule_ids = [
+        rule.id for rule in ALL_RULES
+    ]
+
+    rows = db.execute(
+        select(
+            Alert.rule_id,
+            func.count().label("total"),
+            func.count().filter(
+                Alert.created_at >= since,
+                Alert.created_at < now,
+            ).label("alerts_24h"),
+            func.max(Alert.created_at).label("last_alert_at"),
+        )
+        .where(Alert.rule_id.in_(rule_ids))
+        .group_by(Alert.rule_id)
+    ).mappings().all()
+
+    rule_stats = {
+        row["rule_id"]: dict(row)
+        for row in rows
+    }
+
+    for rule in ALL_RULES:
+        rule_stats.setdefault(rule.id, {
+            "total": 0,
+            "alerts_24h": 0,
+            "last_alert_at": None,
+        })
+
+    search = q.strip()
+    term = search.casefold()
+
+    priority = priority.strip()
+    method = method.strip()
+    source = source.strip()
+
+    filtered = []
+
+    for rule in ALL_RULES:
+        if priority and rule.severity != priority:
+            continue
+
+        if method and rule.method != method:
+            continue
+
+        if source and rule.source != source:
+            continue
+
+        searchable = (
+            rule.id,
+            rule.title,
+            rule.description,
+            rule.source,
+            rule.method,
+            str(rule.event_id or ""),
+        )
+
+        if term and not any(
+            term in value.casefold()
+            for value in searchable
+        ):
+            continue
+
+        filtered.append(rule)
+
+    summary = {
+        "total": len(ALL_RULES),
+
+        "triggered": sum(
+            rule_stats[rule.id]["total"] > 0
+            for rule in ALL_RULES
+        ),
+
+        "high_priority": sum(
+            rule.severity in ("high", "critical")
+            for rule in ALL_RULES
+        ),
+
+        "alerts_24h": sum(
+            rule_stats[rule.id]["alerts_24h"]
+            for rule in ALL_RULES
+        ),
+    }
 
     return templates.TemplateResponse(
         request=request,
         name="rules.html",
         context={
             "active_page": "rules",
-            "rules": ALL_RULES,
+            "rules": filtered,
+            "rule_stats": rule_stats,
+            "summary": summary,
+            "search_filter": search,
+            "priority_filter": priority,
+            "method_filter": method,
+            "source_filter": source,
+            "priorities": sorted({
+                rule.severity for rule in ALL_RULES
+            }),
+            "methods": sorted({
+                rule.method for rule in ALL_RULES
+            }),
+            "sources": sorted({
+                rule.source for rule in ALL_RULES
+            }),
         },
         headers={"Cache-Control": "no-store"},
     )
 
 
 @router.get("/sources")
-def sources_page(request: Request, db: Session = Depends(get_db)):
+def sources_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=255)] = "",
+    state: Literal[
+        "", "recent", "stale", "disabled",
+        "never", "future", "unregistered"
+    ] = "",
+):
     settings()
     token = request.cookies.get(COOKIE, "")
+
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(hours=24)
+    recent_since = now - timedelta(minutes=5)
+
+    event_stats = (
+        select(
+            Event.agent_id.label("agent_id"),
+            func.count().label("events_24h"),
+            func.max(Event.received_at).label("last_event_at"),
+        )
+        .where(
+            Event.received_at >= since,
+            Event.received_at < now,
+        )
+        .group_by(Event.agent_id)
+        .subquery()
+    )
+
     statement = (
         select(
+            Server.id.label("server_id"),
             Server.hostname,
             Server.ip_address,
             Agent.id.label("agent_id"),
@@ -484,16 +796,109 @@ def sources_page(request: Request, db: Session = Depends(get_db)):
             Agent.version,
             Agent.is_active,
             Agent.last_seen_at,
+            func.coalesce(
+                event_stats.c.events_24h, 0
+            ).label("events_24h"),
+            event_stats.c.last_event_at,
         )
         .select_from(Server)
-        .outerjoin(Agent, Agent.server_id == Server.id)
-        .order_by(Server.hostname, Agent.name, Agent.id)
+        .outerjoin(
+            Agent, Agent.server_id == Server.id
+        )
+        .outerjoin(
+            event_stats,
+            event_stats.c.agent_id == Agent.id,
+        )
+        .order_by(
+            Server.hostname,
+            Agent.name,
+            Agent.id,
+        )
     )
-    rows = db.execute(statement).mappings().all()
+
+    rows = [
+        dict(row)
+        for row in db.execute(statement).mappings()
+    ]
+
+    stats = {
+        "servers": len({
+            row["server_id"] for row in rows
+        }),
+        "agents": 0,
+        "enabled": 0,
+        "recent": 0,
+        "stale": 0,
+        "disabled": 0,
+        "never": 0,
+        "future": 0,
+        "unregistered": 0,
+    }
+
+    for row in rows:
+        last_seen = row["last_seen_at"]
+
+        if row["agent_id"] is None:
+            connection_state = "unregistered"
+
+        else:
+            stats["agents"] += 1
+
+            if row["is_active"]:
+                stats["enabled"] += 1
+
+            if not row["is_active"]:
+                connection_state = "disabled"
+
+            elif last_seen is None:
+                connection_state = "never"
+
+            elif last_seen > now:
+                connection_state = "future"
+
+            elif last_seen >= recent_since:
+                connection_state = "recent"
+
+            else:
+                connection_state = "stale"
+
+        row["connection_state"] = connection_state
+        stats[connection_state] += 1
+
+    search = q.strip()
+    term = search.casefold()
+
+    filtered = []
+
+    for row in rows:
+        if state and row["connection_state"] != state:
+            continue
+
+        searchable = (
+            row["hostname"],
+            row["ip_address"] or "",
+            row["agent_name"] or "",
+        )
+
+        if term and not any(
+            term in value.casefold()
+            for value in searchable
+        ):
+            continue
+
+        filtered.append(row)
+
     return templates.TemplateResponse(
         request=request,
         name="sources.html",
-        context={"active_page": "sources", "sources": rows},
+        context={
+            "active_page": "sources",
+            "sources": filtered,
+            "source_stats": stats,
+            "search_filter": search,
+            "state_filter": state,
+            "updated_at": now.isoformat(),
+        },
         headers={"Cache-Control": "no-store"},
     )
 
@@ -699,6 +1104,9 @@ def incident_page(
     page: Annotated[int, Query(ge=1)] = 1,
     q: AlertSearch = "",
     from_lab: bool = False,
+    priority: AlertPriorityFilter = "",
+    kind: AlertKindFilter = "",
+    period: AlertPeriodFilter = "",
 ):
     settings()
 
@@ -712,6 +1120,16 @@ def incident_page(
 
     return_to_lab = from_lab and alert.synthetic
 
+    alert_server = db.get(Server, alert.server_id)
+
+    detection_rule = next(
+        (
+            rule for rule in ALL_RULES
+            if rule.id == alert.rule_id
+        ),
+        None,
+    )
+
     evidence_ids = [
         UUID(str(value))
         for value in (alert.evidence_ids or [])[:100]
@@ -723,6 +1141,23 @@ def incident_page(
             select(Event).where(Event.id.in_(evidence_ids))
         ).all()
     }
+
+    evidence_hosts = {}
+
+    agent_ids = {
+        event.agent_id
+        for event in events_by_id.values()
+    }
+
+    if agent_ids:
+        evidence_hosts = dict(
+            db.execute(
+                select(Agent.id, Server.hostname)
+                .select_from(Agent)
+                .outerjoin(Server, Server.id == Agent.server_id)
+                .where(Agent.id.in_(agent_ids))
+            ).all()
+        )
 
     evidence = []
 
@@ -745,9 +1180,18 @@ def incident_page(
             "id": str(evidence_id),
             "event": event,
             "event_code": payload.get("event_id"),
-            "computer": payload.get("computer"),
-            "username": event_data.get("TargetUserName"),
-            "ip_address": event_data.get("IpAddress"),
+            "computer": (
+                payload.get("computer")
+                or evidence_hosts.get(event.agent_id)
+            ),
+            "username": (
+                event_data.get("TargetUserName")
+                or payload.get("username")
+            ),
+            "ip_address": (
+                event_data.get("IpAddress")
+                or payload.get("src_ip")
+            ),
             "raw_json": json.dumps(
                 redact_event_payload(payload),
                 indent=2,
@@ -756,6 +1200,21 @@ def incident_page(
             ),
         })
 
+    evidence.sort(
+        key=lambda item: (
+            item["event"] is None,
+            item["event"].occurred_at
+            if item["event"] is not None
+            else datetime.max.replace(tzinfo=timezone.utc),
+            item["id"],
+        )
+    )
+
+    available_evidence = sum(
+        item["event"] is not None
+        for item in evidence
+    )
+
     return templates.TemplateResponse(
         request=request,
         name="incident.html",
@@ -763,8 +1222,12 @@ def incident_page(
             "active_page": "lab" if return_to_lab else "alerts",
             "return_to_lab": return_to_lab,
             "alert": alert,
+            "alert_server": alert_server,
+            "detection_rule": detection_rule,
             "evidence": evidence,
-            "filter_query": "?from_lab=1" if return_to_lab else alert_list_query(status, page, q.strip()),
+            "available_evidence": available_evidence,
+            "evidence_total": len(alert.evidence_ids or []),
+            "filter_query": "?from_lab=1" if return_to_lab else alert_list_query(status, page, q.strip(), priority, kind, period),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),

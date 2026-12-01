@@ -1,46 +1,352 @@
 {% extends "base.html" %}
+
 {% block title %}Источники{% endblock %}
 {% block page_title %}Источники{% endblock %}
 
 {% block content %}
-{% if sources %}
-<div class="alerts-table-scroll">
-<table class="alerts-table">
-    <thead>
-        <tr>
-            <th scope="col">Сервер</th>
-            <th scope="col">IP-адрес</th>
-            <th scope="col">Агент</th>
-            <th scope="col">Версия</th>
-            <th scope="col">Состояние агента</th>
-            <th scope="col">Последняя связь (UTC)</th>
-        </tr>
-    </thead>
-    <tbody>
-    {% for source in sources %}
-        <tr>
-            <th scope="row">{{ source.hostname }}</th>
-            <td>{{ source.ip_address or "—" }}</td>
-            {% if source.agent_id %}
-            <td>{{ source.agent_name }}</td>
-            <td>{{ source.version or "—" }}</td>
-            <td>{{ "Включён" if source.is_active else "Отключён" }}</td>
-            <td>
-                {% if source.last_seen_at %}
-                <time datetime="{{ source.last_seen_at.isoformat() }}">{{ source.last_seen_at.strftime("%d.%m.%Y %H:%M:%S") }}</time>
-                {% else %}
-                Связь не зарегистрирована
-                {% endif %}
-            </td>
+
+{% set connection_labels = {
+    "recent": "Недавняя связь",
+    "stale": "Связь давно",
+    "disabled": "Отключён",
+    "never": "Нет данных",
+    "future": "Проверить время",
+    "unregistered": "Нет агента"
+} %}
+
+<div class="sources-console">
+
+    <section class="dash-intro">
+
+        <div>
+            <div class="dash-eyebrow">
+                INFRASTRUCTURE MONITORING
+            </div>
+
+            <h2>Источники событий</h2>
+
+            <p>
+                Серверы, сборщики и состояние
+                доставки событий безопасности
+            </p>
+        </div>
+
+        <div class="dash-refresh">
+
+            <span class="dash-refresh-label">
+                Последнее обновление, UTC
+            </span>
+
+            <strong>
+                {{ updated_at[:19].replace("T", " ") }}
+            </strong>
+
+            <a href="/ui/sources"
+               class="dash-refresh-button">
+                Обновить
+            </a>
+
+        </div>
+
+    </section>
+
+    <section class="alert-summary-grid"
+             aria-label="Статистика инфраструктуры">
+
+        <div class="alert-summary-card teal">
+            <span>Серверы</span>
+            <strong>{{ source_stats.servers }}</strong>
+            <small>Зарегистрированная инфраструктура</small>
+        </div>
+
+        <div class="alert-summary-card blue">
+            <span>Агенты</span>
+            <strong>{{ source_stats.agents }}</strong>
+            <small>Включено: {{ source_stats.enabled }}</small>
+        </div>
+
+        <div class="alert-summary-card green">
+            <span>Недавняя связь</span>
+            <strong>{{ source_stats.recent }}</strong>
+            <small>За последние 5 минут</small>
+        </div>
+
+        <div class="alert-summary-card amber">
+            <span>Требуют проверки</span>
+
+            <strong>
+                {{ source_stats.stale
+                   + source_stats.never
+                   + source_stats.future }}
+            </strong>
+
+            <small>Включённые агенты без недавней связи</small>
+        </div>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Поиск источников</h2>
+                <p>Фильтрация серверов и сборщиков</p>
+            </div>
+        </div>
+
+        <form class="explorer-form"
+              method="get"
+              action="/ui/sources"
+              role="search">
+
+            <div class="source-filter-grid">
+
+                <div>
+                    <label for="source-search">
+                        Поисковый запрос
+                    </label>
+
+                    <input id="source-search"
+                           name="q"
+                           type="search"
+                           maxlength="255"
+                           value="{{ search_filter }}"
+                           placeholder="Имя сервера, агента или IP">
+                </div>
+
+                <div>
+                    <label for="source-state">
+                        Состояние связи
+                    </label>
+
+                    <select id="source-state" name="state">
+
+                        <option value="">Все состояния</option>
+
+                        {% for value, label in connection_labels.items() %}
+
+                        <option value="{{ value }}"
+                            {% if value == state_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="explorer-actions">
+
+                <button class="explorer-primary"
+                        type="submit">
+                    Найти
+                </button>
+
+                <a class="explorer-secondary"
+                   href="/ui/sources">
+                    Сбросить
+                </a>
+
+            </div>
+
+        </form>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+
+            <div>
+                <h2>Подключённая инфраструктура</h2>
+
+                <p>
+                    Найдено записей: {{ sources | length }}
+                    · Отключённых агентов: {{ source_stats.disabled }}
+                </p>
+            </div>
+
+            <span class="explorer-sort">
+                События за 24 часа
+            </span>
+
+        </div>
+
+        {% if sources %}
+
+        <div class="explorer-table-scroll"
+             tabindex="0"
+             role="region"
+             aria-label="Источники событий">
+
+            <table class="explorer-table sources-table">
+
+                <thead>
+                    <tr>
+                        <th scope="col">Сервер / IP</th>
+                        <th scope="col">Агент / версия</th>
+                        <th scope="col">Состояние</th>
+                        <th scope="col">Последняя связь</th>
+                        <th scope="col">Событий за 24 ч.</th>
+                        <th scope="col">Последнее событие за 24 ч.</th>
+                        <th scope="col">Журнал</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for source in sources %}
+
+                    <tr>
+
+                        <td>
+
+                            <strong>{{ source.hostname }}</strong>
+
+                            <small>{{ source.ip_address or "—" }}</small>
+
+                        </td>
+
+                        <td>
+
+                            {% if source.agent_id %}
+
+                            <strong>{{ source.agent_name }}</strong>
+
+                            <small>
+                                Версия {{ source.version or "—" }}
+                            </small>
+
+                            {% else %}
+
+                            Агент не зарегистрирован
+
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            <span class="source-state {{ source.connection_state }}">
+
+                                {{ connection_labels[source.connection_state] }}
+
+                            </span>
+
+                            {% if source.agent_id %}
+
+                            <small>
+                                {{ "Включён"
+                                   if source.is_active
+                                   else "Отключён" }}
+                            </small>
+
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            {% if source.last_seen_at %}
+
+                            <time datetime="{{ source.last_seen_at.isoformat() }}">
+
+                                {{ source.last_seen_at.strftime("%d.%m.%Y") }}
+
+                                <small>
+                                    {{ source.last_seen_at.strftime("%H:%M:%S %z") }}
+                                </small>
+
+                            </time>
+
+                            {% else %}
+                            —
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            <strong class="source-event-count">
+
+                                {{ "{:,}".format(source.events_24h).replace(",", " ") }}
+
+                            </strong>
+
+                        </td>
+
+                        <td>
+
+                            {% if source.last_event_at %}
+
+                            <time datetime="{{ source.last_event_at.isoformat() }}">
+
+                                {{ source.last_event_at.strftime("%d.%m.%Y") }}
+
+                                <small>
+                                    {{ source.last_event_at.strftime("%H:%M:%S %z") }}
+                                </small>
+
+                            </time>
+
+                            {% else %}
+                            —
+                            {% endif %}
+
+                        </td>
+
+                        <td>
+
+                            <a class="explorer-open"
+                               href="/ui/events?server={{ source.hostname | urlencode }}&amp;period=24h">
+                                События
+                            </a>
+
+                        </td>
+
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+
+            </table>
+
+        </div>
+
+        {% else %}
+
+        <div class="explorer-empty">
+
+            {% if source_stats.servers == 0 %}
+            <h3>Серверы ещё не зарегистрированы</h3>
+
             {% else %}
-            <td colspan="4">Агент не зарегистрирован</td>
+            <h3>Источники не найдены</h3>
+            <p>Попробуйте изменить параметры поиска.</p>
             {% endif %}
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
+
+        </div>
+
+        {% endif %}
+
+    </section>
+
+    <div class="source-monitoring-note">
+
+        <strong>Как определяется состояние?</strong>
+
+        <p>
+            Недавняя связь означает, что включённый агент
+            отметился в течение последних пяти минут.
+            Отсутствие такой отметки не является
+            доказательством отказа сборщика.
+        </p>
+
+    </div>
+
 </div>
-{% else %}
-<p class="alert-status-empty">Серверы ещё не зарегистрированы</p>
-{% endif %}
+
 {% endblock %}

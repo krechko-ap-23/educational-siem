@@ -1,91 +1,328 @@
 {% extends "base.html" %}
+
 {% block title %}Правила обнаружения{% endblock %}
 {% block page_title %}Правила обнаружения{% endblock %}
 
 {% block content %}
 
-<p>
-    Всего правил: <strong>{{ rules | length }}</strong>
-</p>
+{% set method_labels = {
+    "signature": "Сигнатурный",
+    "threshold": "Пороговая корреляция",
+    "sequence": "Корреляция последовательностей"
+} %}
 
-<p>
-    Каталог правил обнаружения и корреляции событий
-    информационной безопасности.
-</p>
+<div class="rules-console">
 
-<div class="evidence-timeline">
+    <section class="dash-intro">
 
-{% for rule in rules %}
+        <div>
 
-    <article class="evidence-card">
+            <div class="dash-eyebrow">
+                DETECTION RULES
+            </div>
 
-        <h2>{{ rule.title }}</h2>
+            <h2>Каталог правил обнаружения</h2>
 
-        <p><code>{{ rule.id }}</code></p>
+            <p>
+                Правила анализа и корреляции
+                событий информационной безопасности
+            </p>
 
-        <dl>
-            <dt>Источник событий</dt>
-            <dd>{{ rule.source }}</dd>
+        </div>
 
-            <dt>Метод обнаружения</dt>
-            <dd>
-                {% if rule.method == "signature" %}
-                    Сигнатурный
-                {% elif rule.method == "sequence" %}
-                    Корреляция последовательностей
-                {% else %}
-                    Пороговая корреляция
-                {% endif %}
-            </dd>
+        <div class="explorer-counter">
+            <span>Найдено правил</span>
+            <strong>{{ rules | length }}</strong>
+        </div>
 
-            <dt>Рекомендуемая критичность</dt>
-            <dd>
-                {% if rule.severity == "high" %}
-                    Высокая
-                {% else %}
-                    Средняя
-                {% endif %}
-            </dd>
+    </section>
 
-            <dt>Условие обнаружения</dt>
-            <dd>{{ rule.description }}</dd>
+    <section class="alert-summary-grid"
+             aria-label="Статистика правил">
 
-            {% if rule.event_id %}
-                <dt>Event ID</dt>
-                <dd>{{ rule.event_id }}</dd>
+        <div class="alert-summary-card teal">
+            <span>Всего правил</span>
+            <strong>{{ summary.total }}</strong>
+            <small>Правила в каталоге</small>
+        </div>
+
+        <div class="alert-summary-card blue">
+            <span>Срабатывали</span>
+            <strong>{{ summary.triggered }}</strong>
+            <small>Хотя бы один раз</small>
+        </div>
+
+        <div class="alert-summary-card amber">
+            <span>Высокий приоритет</span>
+            <strong>{{ summary.high_priority }}</strong>
+            <small>HIGH и CRITICAL</small>
+        </div>
+
+        <div class="alert-summary-card green">
+            <span>Срабатывания за сутки</span>
+            <strong>{{ summary.alerts_24h }}</strong>
+            <small>Созданные оповещения по правилам каталога</small>
+        </div>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Поиск и фильтрация</h2>
+                <p>Выбор правил для анализа и тестирования</p>
+            </div>
+        </div>
+
+        <form class="explorer-form"
+              method="get"
+              action="/ui/rules"
+              role="search">
+
+            <div>
+
+                <label for="rule-search">Поиск правила</label>
+
+                <input id="rule-search"
+                       name="q"
+                       type="search"
+                       maxlength="255"
+                       value="{{ search_filter }}"
+                       placeholder="SSH, Docker, PowerShell, 4625...">
+
+            </div>
+
+            <div class="alert-filter-grid">
+
+                <div>
+
+                    <label for="rule-priority">Приоритет</label>
+
+                    <select id="rule-priority" name="priority">
+
+                        <option value="">Все приоритеты</option>
+
+                        {% for value in priorities %}
+
+                        <option value="{{ value }}"
+                            {% if priority_filter == value %}selected{% endif %}>
+
+                            {{ value | upper }}
+
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+                <div>
+
+                    <label for="rule-method">Метод обнаружения</label>
+
+                    <select id="rule-method" name="method">
+
+                        <option value="">Все методы</option>
+
+                        {% for value in methods %}
+
+                        <option value="{{ value }}"
+                            {% if method_filter == value %}selected{% endif %}>
+
+                            {{ method_labels.get(value, value) }}
+
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+                <div>
+
+                    <label for="rule-source">Источник событий</label>
+
+                    <select id="rule-source" name="source">
+
+                        <option value="">Все источники</option>
+
+                        {% for value in sources %}
+
+                        <option value="{{ value }}"
+                            {% if source_filter == value %}selected{% endif %}>
+
+                            {{ value }}
+
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+
+                </div>
+
+            </div>
+
+            <div class="explorer-actions">
+
+                <button class="explorer-primary"
+                        type="submit">
+                    Применить
+                </button>
+
+                <a class="explorer-secondary"
+                   href="/ui/rules">
+                    Сбросить
+                </a>
+
+            </div>
+
+        </form>
+
+    </section>
+
+    {% if rules %}
+
+    <div class="rule-catalog-grid">
+
+        {% for rule in rules %}
+
+        {% set stats = rule_stats[rule.id] %}
+
+        <article class="rule-card">
+
+            <div class="rule-card-header">
+
+                <div>
+
+                    <span class="dash-eyebrow">
+                        RULE {{ loop.index }}
+                    </span>
+
+                    <h2>{{ rule.title }}</h2>
+
+                    <code>{{ rule.id }}</code>
+
+                </div>
+
+                <span class="alert-priority {{ rule.severity }}">
+                    {{ rule.severity | upper }}
+                </span>
+
+            </div>
+
+            <div class="rule-method">
+
+                <span>{{ method_labels.get(rule.method, rule.method) }}</span>
+
+                <code>{{ rule.source }}</code>
+
+            </div>
+
+            <p class="rule-description">
+                {{ rule.description }}
+            </p>
+
+            <div class="rule-stat-grid">
+
+                <div class="rule-stat">
+
+                    <span>За 24 часа</span>
+
+                    <strong>{{ stats.alerts_24h }}</strong>
+
+                </div>
+
+                <div class="rule-stat">
+
+                    <span>За всё время</span>
+
+                    <strong>{{ stats.total }}</strong>
+
+                </div>
+
+            </div>
+
+            {% if rule.event_id or rule.event_type or rule.group_sid %}
+
+            <details class="detail-json">
+
+                <summary>Параметры правила</summary>
+
+                <div class="rule-parameters">
+
+                    {% if rule.event_id %}
+                    <p>Event ID: <code>{{ rule.event_id }}</code></p>
+                    {% endif %}
+
+                    {% if rule.event_type %}
+                    <p>Тип события: <code>{{ rule.event_type }}</code></p>
+                    {% endif %}
+
+                    {% if rule.group_sid %}
+                    <p>SID группы: <code>{{ rule.group_sid }}</code></p>
+                    {% endif %}
+
+                </div>
+
+            </details>
+
             {% endif %}
 
-            {% if rule.event_type %}
-                <dt>Тип события</dt>
-                <dd>
-                    <code>{{ rule.event_type }}</code>
-                </dd>
-            {% endif %}
+            <div class="rule-card-footer">
 
-            {% if rule.group_sid %}
-                <dt>SID группы</dt>
-                <dd>{{ rule.group_sid }}</dd>
-            {% endif %}
+                <div>
 
-            <dt>Состояние</dt>
-            <dd>
-                {% if rule.method == "signature" %}
-                    Активно
-                {% else %}
-                    Реализовано
-                {% endif %}
-            </dd>
-        </dl>
+                    <span>Последнее срабатывание</span>
 
-        <p>
-            <a href="/ui/alerts?q={{ rule.id }}">
-                Оповещения по правилу
-            </a>
-        </p>
+                    {% if stats.last_alert_at %}
 
-    </article>
+                    <time datetime="{{ stats.last_alert_at.isoformat() }}">
 
-{% endfor %}
+                        {{ stats.last_alert_at.strftime("%d.%m.%Y %H:%M %z") }}
+
+                    </time>
+
+                    {% else %}
+
+                    <small>Нет зарегистрированных оповещений</small>
+
+                    {% endif %}
+
+                </div>
+
+                <a class="explorer-open"
+                   href="/ui/alerts?q={{ rule.id | urlencode }}">
+                    Оповещения
+                </a>
+
+            </div>
+
+        </article>
+
+        {% endfor %}
+
+    </div>
+
+    {% else %}
+
+    <section class="dash-panel explorer-empty">
+
+        <h3>Правила не найдены</h3>
+
+        <p>Попробуйте изменить параметры фильтрации.</p>
+
+        <a class="explorer-secondary"
+           href="/ui/rules">
+            Показать все правила
+        </a>
+
+    </section>
+
+    {% endif %}
 
 </div>
 
