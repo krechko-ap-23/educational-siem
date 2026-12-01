@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import ssl
+import sys
 import subprocess
 import tempfile
 import re
@@ -16,8 +17,22 @@ from urllib.request import (
 )
 
 
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parent)
+)
+
+from collector_config import (
+    NoRedirect,
+    agent_config_path,
+    ca_path,
+    configured_path,
+    ingest_url,
+    state_dir,
+)
+
 PROJECT_DIR = Path(__file__).resolve().parent.parent
-LOCAL_DIR = PROJECT_DIR / ".siem-local"
+LOCAL_DIR = state_dir(PROJECT_DIR / ".siem-local")
 CURSOR_PATH = LOCAL_DIR / "journald.cursor"
 
 SEVERITY = {
@@ -152,7 +167,7 @@ def collect():
         raise RuntimeError("Файл курсора пуст")
 
     config = json.loads(
-        (LOCAL_DIR / "journald.json").read_text()
+        agent_config_path(LOCAL_DIR / "journald.json").read_text()
     )
     records = read_records(cursor)
 
@@ -162,8 +177,9 @@ def collect():
 
     client = build_opener(
         ProxyHandler({}),
+        NoRedirect(),
         HTTPSHandler(context=ssl.create_default_context(
-            cafile=str(PROJECT_DIR / "certs/siem-lab-root.crt")
+            cafile=str(ca_path(PROJECT_DIR / "certs/siem-lab-root.crt"))
         )),
     )
 
@@ -171,7 +187,7 @@ def collect():
     for record in records:
         event = normalize(record)
         request = Request(
-            "https://localhost:9443/ingest/events",
+            ingest_url("https://localhost:9443/ingest/events"),
             data=json.dumps(event).encode("utf-8"),
             headers={
                 "Content-Type": "application/json",

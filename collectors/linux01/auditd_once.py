@@ -4,6 +4,7 @@ import os
 import pwd
 import re
 import ssl
+import sys
 import tempfile
 import time
 
@@ -17,10 +18,26 @@ from urllib.request import (
 )
 
 
-PROJECT_DIR = Path.home() / "educational-siem"
-LOCAL_DIR = PROJECT_DIR / ".siem-local"
 
-LOG_PATH = Path("/var/log/audit/audit.log")
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1])
+)
+
+from collector_config import (
+    NoRedirect,
+    agent_config_path,
+    ca_path,
+    configured_path,
+    ingest_url,
+    state_dir,
+)
+
+PROJECT_DIR = Path.home() / "educational-siem"
+LOCAL_DIR = state_dir(PROJECT_DIR / ".siem-local")
+
+LOG_PATH = configured_path(
+    "SIEM_AUDIT_LOG", "/var/log/audit/audit.log"
+)
 STATE_PATH = LOCAL_DIR / "auditd.cursor.json"
 LOCK_PATH = LOCAL_DIR / "auditd.lock"
 
@@ -224,7 +241,7 @@ def make_event(lines, audit_id, timestamp):
 
 def send_event(event, config, client):
     request = Request(
-        SIEM_URL,
+        ingest_url(SIEM_URL),
         data=json.dumps(event).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
@@ -295,15 +312,16 @@ def collect():
         )
 
     config = json.loads(
-        (LOCAL_DIR / "journald.json").read_text()
+        agent_config_path(LOCAL_DIR / "journald.json").read_text()
     )
 
     client = build_opener(
         ProxyHandler({}),
+        NoRedirect(),
         HTTPSHandler(
             context=ssl.create_default_context(
                 cafile=str(
-                    PROJECT_DIR / "certs/siem-lab-root.crt"
+                    ca_path(PROJECT_DIR / "certs/siem-lab-root.crt")
                 )
             )
         ),

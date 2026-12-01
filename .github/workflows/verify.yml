@@ -32,6 +32,11 @@ jobs:
       - name: Test deployment utilities
         run: bash scripts/check_deployment.sh
 
+      - name: Test portable Linux collector installation
+        run: |
+          python -m unittest discover -s collectors/tests -p 'test_collector*.py' -v
+          python -m unittest discover -s collectors/tests -p 'test_linux*.py' -v
+
       - name: Test journald collector
         run: |
           python -m unittest discover \

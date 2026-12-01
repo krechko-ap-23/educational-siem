@@ -298,3 +298,8 @@ docker compose up -d proxy
 управлению экземплярами и резервному копированию:
 
 [Документация переносимой установки](docs/portable-installation.md)
+
+## Установка сборщиков событий
+
+- [Linux-агенты](collectors/README.md)
+- [Windows-агент](collectors/windows/README.md)

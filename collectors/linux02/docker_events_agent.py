@@ -1,7 +1,17 @@
 import argparse
 import logging
+import sys
 
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from collector_config import (
+    ca_path,
+    ingest_url,
+    read_agent_credentials,
+    state_dir,
+)
 
 from docker_events_capture import capture_forever
 from docker_events_delivery import (
@@ -39,7 +49,7 @@ def main(argv=None):
     parser.add_argument(
         "--queue",
         type=Path,
-        default=QUEUE_FILE,
+        default=state_dir(QUEUE_FILE.parent) / QUEUE_FILE.name,
     )
 
     parser.add_argument(
@@ -49,14 +59,20 @@ def main(argv=None):
     )
 
     parser.add_argument(
+        "--agent-config",
+        type=Path,
+        default=None,
+    )
+
+    parser.add_argument(
         "--ca-file",
         type=Path,
-        default=CA_FILE,
+        default=ca_path(CA_FILE),
     )
 
     parser.add_argument(
         "--url",
-        default=SIEM_URL,
+        default=ingest_url(SIEM_URL),
     )
 
     args = parser.parse_args(argv)
@@ -77,14 +93,16 @@ def main(argv=None):
         capture_forever(queue)
 
     else:
-        token = args.token_file.read_text(
-            encoding="utf-8"
-        ).strip()
+        token, agent_id = read_agent_credentials(
+            args.token_file,
+            config_file=args.agent_config,
+        )
 
         client = DeliveryClient(
             token=token,
             ca_file=args.ca_file,
             url=args.url,
+            expected_agent_id=agent_id,
         )
 
         delivery_forever(queue, client)

@@ -1,6 +1,8 @@
 import hashlib
 import json
 import os
+import re
+import sys
 import ssl
 import subprocess
 import tempfile
@@ -14,16 +16,36 @@ from urllib.request import (
     build_opener,
 )
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from collector_config import (
+    NoRedirect,
+    ca_path,
+    configured_path,
+    ingest_url,
+    read_agent_credentials,
+    state_dir,
+)
+
 from docker_log_parser import parse_docker_log_line
 
 
-COMPOSE_DIR = "/home/siemadmin/siem-nginx"
-STATE_FILE = Path(
-    "/var/lib/educational-siem/linux02-nginx-cursor.json"
+COMPOSE_DIR = configured_path(
+    "SIEM_NGINX_COMPOSE_DIR",
+    "/home/siemadmin/siem-nginx",
+)
+
+NGINX_SERVICE = os.getenv("SIEM_NGINX_SERVICE", "nginx")
+
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", NGINX_SERVICE):
+    raise ValueError("Invalid Nginx Compose service name")
+STATE_FILE = (
+    state_dir("/var/lib/educational-siem")
+    / "linux02-nginx-cursor.json"
 )
 TOKEN_FILE = "/etc/educational-siem/agent-token"
-CA_FILE = "/etc/educational-siem/root-ca.crt"
-SIEM_URL = "https://siem.lab.test:9443/ingest/events"
+CA_FILE = ca_path("/etc/educational-siem/root-ca.crt")
+SIEM_URL = ingest_url("https://siem.lab.test:9443/ingest/events")
 
 def make_docker_log_id(cid, line):
     return hashlib.sha256(
@@ -74,7 +96,7 @@ def save_state(state):
 
 def container_id():
     result = subprocess.run(
-        ["docker", "compose", "ps", "-q", "nginx"],
+        ["docker", "compose", "ps", "-q", NGINX_SERVICE],
         cwd=COMPOSE_DIR,
         capture_output=True,
         text=True,
@@ -83,10 +105,32 @@ def container_id():
 
     value = result.stdout.strip()
 
-    if not value:
-        raise RuntimeError("Контейнер Nginx не запущен")
+    if not re.fullmatch(r"[a-f0-9]{12,64}", value):
+        raise RuntimeError(
+            "Expected exactly one running Nginx container"
+        )
 
     return value
+
+
+def read_container_name(cid):
+    result = subprocess.run(
+        [
+            "docker", "inspect",
+            "--format", "{{.Name}}",
+            cid,
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    name = result.stdout.strip()
+
+    if not re.fullmatch(r"/[A-Za-z0-9][A-Za-z0-9_.-]*", name):
+        raise RuntimeError("Invalid container name")
+
+    return name[1:]
 
 
 def read_logs(cid, last_ns):
@@ -146,12 +190,14 @@ def main():
             "hashes": [],
         }
 
-    token = Path(TOKEN_FILE).read_text().strip()
+    token, agent_id = read_agent_credentials(TOKEN_FILE)
+    name = read_container_name(cid)
 
-    context = ssl.create_default_context(cafile=CA_FILE)
+    context = ssl.create_default_context(cafile=str(CA_FILE))
 
     client = build_opener(
         ProxyHandler({}),
+        NoRedirect(),
         HTTPSHandler(context=context),
     )
 
@@ -170,7 +216,7 @@ def main():
 
         event = parse_docker_log_line(
             line,
-            container_name="siem-nginx-nginx-1",
+            container_name=name,
         )
 
         if event is None:
@@ -195,6 +241,22 @@ def main():
                 raise RuntimeError(
                     f"Ошибка доставки: HTTP {response.status}"
                 )
+
+            saved = json.load(response)
+
+        if (
+            not isinstance(saved, dict)
+            or not saved.get("id")
+            or saved.get("source") != event["source"]
+            or not isinstance(saved.get("payload"), dict)
+            or saved["payload"].get("docker_log_id")
+                != event["payload"]["docker_log_id"]
+            or (
+                agent_id is not None
+                and saved.get("agent_id") != agent_id
+            )
+        ):
+            raise RuntimeError("SIEM response mismatch")
 
         if ns > last_ns:
             state["last_ns"] = ns

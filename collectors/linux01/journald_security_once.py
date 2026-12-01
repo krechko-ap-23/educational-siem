@@ -3,6 +3,7 @@ import json
 import os
 import re
 import ssl
+import sys
 import subprocess
 import tempfile
 
@@ -13,6 +14,20 @@ from urllib.request import (
     ProxyHandler,
     Request,
     build_opener,
+)
+
+
+sys.path.insert(
+    0, str(Path(__file__).resolve().parents[1])
+)
+
+from collector_config import (
+    NoRedirect,
+    agent_config_path,
+    ca_path,
+    configured_path,
+    ingest_url,
+    state_dir,
 )
 
 from journald_once import LOCAL_DIR, PROJECT_DIR, normalize
@@ -125,15 +140,16 @@ def save_cursor(path, cursor):
 
 def collect():
     config = json.loads(
-        (LOCAL_DIR / "journald.json").read_text()
+        agent_config_path(LOCAL_DIR / "journald.json").read_text()
     )
 
     client = build_opener(
         ProxyHandler({}),
+        NoRedirect(),
         HTTPSHandler(
             context=ssl.create_default_context(
                 cafile=str(
-                    PROJECT_DIR / "certs/siem-lab-root.crt"
+                    ca_path(PROJECT_DIR / "certs/siem-lab-root.crt")
                 )
             )
         ),
@@ -170,7 +186,7 @@ def collect():
             event["payload"]["journal_stream"] = source
 
             request = Request(
-                SIEM_URL,
+                ingest_url(SIEM_URL),
                 data=json.dumps(event).encode("utf-8"),
                 headers={
                     "Content-Type": "application/json",

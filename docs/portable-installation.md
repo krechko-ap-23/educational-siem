@@ -379,3 +379,8 @@ siem-portability-test на HTTPS-порту 9543.
   Caddy ещё не реализовано и не проверено;
 - требуется отдельная проверка корректного завершения
   процесса коррелятора при остановке контейнера.
+
+## Подключение сборщиков событий
+
+- [Linux: System и Docker](../collectors/README.md)
+- [Windows Event Log](../collectors/windows/README.md)

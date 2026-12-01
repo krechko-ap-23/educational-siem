@@ -1,11 +1,12 @@
 import json
 import logging
 import ssl
+import sys
 import time
 
 from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
+from pathlib import Path
 from urllib.request import (
     HTTPSHandler,
     HTTPRedirectHandler,
@@ -14,6 +15,10 @@ from urllib.request import (
     build_opener,
 )
 from uuid import UUID
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from collector_config import validate_ingest_url
 
 
 LOGGER = logging.getLogger(__name__)
@@ -53,16 +58,22 @@ class DeliveryClient:
         ca_file,
         url=SIEM_URL,
         opener=None,
+        expected_agent_id=None,
     ):
-        parsed = urlsplit(url)
+        try:
+            validate_ingest_url(url)
+        except ValueError:
+            raise ValueError(
+                "HTTPS endpoint required"
+            ) from None
 
         if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
+            expected_agent_id is not None
+            and not valid_uuid(expected_agent_id)
         ):
-            raise ValueError("HTTPS endpoint required")
+            raise ValueError("Invalid expected agent ID")
+
+        self.expected_agent_id = expected_agent_id
 
         self.token = token.strip()
         self.url = url
@@ -170,6 +181,10 @@ class DeliveryClient:
             saved.get("source") != event["source"]
             or not valid_uuid(saved.get("id"))
             or not valid_uuid(saved.get("agent_id"))
+            or (
+                self.expected_agent_id is not None
+                and saved.get("agent_id") != self.expected_agent_id
+            )
             or payload.get("docker_event_id")
                 != expected["docker_event_id"]
             or payload.get("docker_log_id")
