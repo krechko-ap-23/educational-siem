@@ -102,15 +102,12 @@ def page(title: str, content: str, status: int = 200) -> HTMLResponse:
 
 
 def login_page(failed: bool = False) -> HTMLResponse:
-    error = '<p role="alert">Неверный пароль.</p>' if failed else ""
-    return page(
-        "Вход",
-        error + """<form method="post" action="/ui/login">
-<label for="password">Пароль оператора</label>
-<input id="password" name="password" type="password"
-       autocomplete="current-password" maxlength="256" required>
-<button type="submit">Войти</button></form>""",
-        401 if failed else 200,
+    return HTMLResponse(
+        content=templates.env.get_template("login.html").render(
+            failed=failed,
+        ),
+        status_code=401 if failed else 200,
+        headers={'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; style-src 'self'"},
     )
 
 templates = Jinja2Templates(directory=Path(__file__).resolve().parent / "templates")

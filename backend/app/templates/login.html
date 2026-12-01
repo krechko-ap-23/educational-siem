@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Вход | Educational SIEM</title>
+
+    <link rel="stylesheet"
+          href="/ui/static/css/style.css?v=20">
+</head>
+
+<body class="login-screen">
+
+<main class="login-card">
+
+    <header class="login-brand">
+        <div class="login-logo">
+            <svg viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.7"
+                 stroke-linecap="round"
+                 stroke-linejoin="round"
+                 aria-hidden="true">
+                <path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/>
+                <path d="m9 12 2 2 4-4"/>
+            </svg>
+        </div>
+
+        <div class="login-brand-name">
+            SIEM <span>LAB</span>
+        </div>
+
+        <p>Educational Security Operations</p>
+    </header>
+
+    <div class="login-heading">
+        <h1>Вход в систему</h1>
+        <p>Введите пароль оператора для продолжения</p>
+    </div>
+
+    {% if failed %}
+    <div class="login-error" role="alert">
+        Неверный пароль.
+    </div>
+    {% endif %}
+
+    <form class="login-form" method="post" action="/ui/login">
+
+        <label for="password">Пароль</label>
+
+        <div class="login-password">
+            <svg viewBox="0 0 24 24"
+                 fill="none"
+                 stroke="currentColor"
+                 stroke-width="1.7"
+                 stroke-linecap="round"
+                 stroke-linejoin="round"
+                 aria-hidden="true">
+                <rect x="5" y="11" width="14" height="10" rx="2"/>
+                <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
+            </svg>
+
+            <input id="password"
+                   name="password"
+                   type="password"
+                   autocomplete="current-password"
+                   maxlength="256"
+                   placeholder="Введите пароль"
+                   required
+                   {% if failed %}aria-invalid="true"{% endif %}>
+        </div>
+
+        <button type="submit">Войти в систему</button>
+
+    </form>
+
+    <footer class="login-footer">
+        Educational SIEM · SOC
+    </footer>
+
+</main>
+
+</body>
+</html>
