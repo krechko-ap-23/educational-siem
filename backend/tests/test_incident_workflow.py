@@ -260,7 +260,7 @@ class OverviewStatusFilterTest(unittest.TestCase):
         self.addCleanup(settings.stop)
 
         for url, heading in (
-            ("/ui/events", "События"),
+            ("/ui/events", "Журнал событий"),
             ("/ui/sources", "Источники"),
             ("/ui/rules", "Правила обнаружения"),
             ("/ui/lab", "Лаборатория"),

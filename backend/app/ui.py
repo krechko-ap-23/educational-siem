@@ -394,14 +394,34 @@ def redact_event_payload(value):
 EVENTS_PAGE_SIZE = 50
 EventSeverityFilter = Literal["", "debug", "info", "warning", "error", "critical"]
 EventSourceFilter = Annotated[str, Query(max_length=100)]
+EventMessageFilter = Annotated[str, Query(max_length=255)]
+EventServerFilter = Annotated[str, Query(max_length=255)]
+EventPeriodFilter = Literal["", "1h", "24h", "7d", "30d"]
 
 
-def event_list_query(source: str, severity: EventSeverityFilter | None) -> str:
+def event_list_query(
+    source: str = "",
+    severity: EventSeverityFilter | None = None,
+    q: str = "",
+    server: str = "",
+    period: str = "",
+    page: int = 1,
+) -> str:
     params = {}
+
     if source:
         params["source"] = source
     if severity:
         params["severity"] = severity
+    if q:
+        params["q"] = q
+    if server:
+        params["server"] = server
+    if period:
+        params["period"] = period
+    if page > 1:
+        params["page"] = page
+
     return f"?{urlencode(params)}" if params else ""
 
 
@@ -484,29 +504,120 @@ def events_page(
     db: Session = Depends(get_db),
     source: EventSourceFilter = "",
     severity: EventSeverityFilter | None = None,
+    q: EventMessageFilter = "",
+    server: EventServerFilter = "",
+    period: EventPeriodFilter = "",
+    page: Annotated[int, Query(ge=1)] = 1,
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
+
     if sessions.get(token, 0) <= monotonic():
-        return RedirectResponse("/ui/login", status_code=303)
+        return RedirectResponse(
+            "/ui/login", status_code=303
+        )
 
     source = source.strip()
-    statement = select(Event).order_by(Event.received_at.desc(), Event.id.desc())
+    q = q.strip()
+    server = server.strip()
+
+    conditions = []
+
     if source:
-        statement = statement.where(Event.source.icontains(source, autoescape=True))
+        conditions.append(
+            Event.source.icontains(source, autoescape=True)
+        )
+
     if severity:
-        statement = statement.where(Event.severity == severity)
+        conditions.append(Event.severity == severity)
+
+    if q:
+        conditions.append(
+            Event.message.icontains(q, autoescape=True)
+        )
+
+    if server:
+        conditions.append(
+            Server.hostname.icontains(server, autoescape=True)
+        )
+
+    periods = {
+        "1h": timedelta(hours=1),
+        "24h": timedelta(hours=24),
+        "7d": timedelta(days=7),
+        "30d": timedelta(days=30),
+    }
+
+    if period:
+        now = datetime.now(timezone.utc)
+
+        conditions.extend([
+            Event.received_at >= now - periods[period],
+            Event.received_at < now,
+        ])
+
+    count_statement = (
+        select(func.count(Event.id))
+        .select_from(Event)
+        .outerjoin(Agent, Agent.id == Event.agent_id)
+        .outerjoin(Server, Server.id == Agent.server_id)
+        .where(*conditions)
+    )
+
+    total = db.scalar(count_statement) or 0
+    total_pages = max(
+        1,
+        (total + EVENTS_PAGE_SIZE - 1) // EVENTS_PAGE_SIZE,
+    )
+
+    page = min(page, total_pages)
+    offset = (page - 1) * EVENTS_PAGE_SIZE
+
+    statement = (
+        select(
+            Event,
+            Server.hostname,
+            Agent.name,
+        )
+        .select_from(Event)
+        .outerjoin(Agent, Agent.id == Event.agent_id)
+        .outerjoin(Server, Server.id == Agent.server_id)
+        .where(*conditions)
+        .order_by(
+            Event.received_at.desc(),
+            Event.id.desc(),
+        )
+        .offset(offset)
+        .limit(EVENTS_PAGE_SIZE)
+    )
+
+    events = db.execute(statement).all()
+
+    def query_for(target_page):
+        return event_list_query(
+            source, severity, q, server, period, target_page
+        )
 
     return templates.TemplateResponse(
         request=request,
         name="events.html",
         context={
             "active_page": "events",
-            "events": db.scalars(statement.limit(EVENTS_PAGE_SIZE)).all(),
+            "events": events,
             "source_filter": source,
             "severity_filter": severity,
-            "filter_query": event_list_query(source, severity),
+            "search_filter": q,
+            "server_filter": server,
+            "period_filter": period,
+            "filter_query": query_for(page),
+            "previous_query": query_for(max(1, page - 1)),
+            "next_query": query_for(min(total_pages, page + 1)),
             "page_size": EVENTS_PAGE_SIZE,
+            "page": page,
+            "total": total,
+            "total_pages": total_pages,
+            "start_row": offset + 1 if total else 0,
+            "end_row": min(offset + EVENTS_PAGE_SIZE, total),
         },
         headers={"Cache-Control": "no-store"},
     )
@@ -519,15 +630,33 @@ def event_page(
     db: Session = Depends(get_db),
     source: EventSourceFilter = "",
     severity: EventSeverityFilter | None = None,
+    q: EventMessageFilter = "",
+    server: EventServerFilter = "",
+    period: EventPeriodFilter = "",
+    page: Annotated[int, Query(ge=1)] = 1,
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
+
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
     event = db.get(Event, event_id)
+
     if event is None:
         raise HTTPException(404, "Событие не найдено")
+
+    event_origin = db.execute(
+        select(
+            Agent.name.label("agent_name"),
+            Agent.version.label("agent_version"),
+            Server.hostname,
+            Server.ip_address,
+        )
+        .select_from(Agent)
+        .outerjoin(Server, Server.id == Agent.server_id)
+        .where(Agent.id == event.agent_id)
+    ).mappings().one_or_none()
 
     return templates.TemplateResponse(
         request=request,
@@ -535,16 +664,27 @@ def event_page(
         context={
             "active_page": "events",
             "event": event,
-            "filter_query": event_list_query(source.strip(), severity),
+            "event_origin": event_origin,
+            "filter_query": event_list_query(
+                source.strip(),
+                severity,
+                q.strip(),
+                server.strip(),
+                period,
+                page,
+            ),
             "payload_json": json.dumps(
-                redact_event_payload(event.payload), ensure_ascii=False, indent=2,
+                redact_event_payload(event.payload),
+                ensure_ascii=False,
+                indent=2,
             ),
         },
         headers={
             "Cache-Control": "no-store",
             "Content-Security-Policy": (
                 "default-src 'none'; style-src 'self'; "
-                "form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+                "form-action 'self'; base-uri 'none'; "
+                "frame-ancestors 'none'"
             ),
         },
     )

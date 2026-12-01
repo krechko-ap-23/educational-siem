@@ -1,24 +1,184 @@
 {% extends "base.html" %}
-{% block title %}Событие{% endblock %}
+{% block title %}Подробности события{% endblock %}
 {% block page_title %}Подробности события{% endblock %}
 
 {% block content %}
-<p><a href="/ui/events{{ filter_query }}">← Вернуться к событиям</a></p>
-<div class="alerts-table-scroll">
-<table class="alerts-table">
-    <tbody>
-        <tr><th scope="row">Идентификатор события</th><td><code>{{ event.id }}</code></td></tr>
-        <tr><th scope="row">Агент</th><td><code>{{ event.agent_id }}</code></td></tr>
-        <tr><th scope="row">Источник</th><td>{{ event.source }}</td></tr>
-        <tr><th scope="row">Уровень</th><td>{{ event.severity }}</td></tr>
-        <tr><th scope="row">Время события</th><td>{{ event.occurred_at.isoformat() }}</td></tr>
-        <tr><th scope="row">Время получения</th><td>{{ event.received_at.isoformat() }}</td></tr>
-        <tr><th scope="row">Сообщение</th><td>{{ event.message }}</td></tr>
-    </tbody>
-</table>
+
+<div class="event-detail">
+
+    <a class="detail-back"
+       href="/ui/events{{ filter_query }}">
+        ← Вернуться к событиям
+    </a>
+
+    <section class="dash-panel">
+
+        <div class="detail-heading">
+            <div>
+                <div class="dash-eyebrow">EVENT DETAILS</div>
+                <h2>Карточка события</h2>
+                <p>{{ event.source }}</p>
+            </div>
+
+            <span class="event-severity-badge {{ event.severity }}">
+                {{ event.severity | upper }}
+            </span>
+        </div>
+
+        <div class="detail-fields">
+
+            <div class="detail-field">
+                <span>Сервер</span>
+                <strong>
+                    {{ event_origin.hostname
+                       if event_origin and event_origin.hostname
+                       else "—" }}
+                </strong>
+            </div>
+
+            <div class="detail-field">
+                <span>IP-адрес сервера</span>
+                <strong>
+                    {{ event_origin.ip_address
+                       if event_origin and event_origin.ip_address
+                       else "—" }}
+                </strong>
+            </div>
+
+            <div class="detail-field">
+                <span>Агент</span>
+                <strong>
+                    {{ event_origin.agent_name
+                       if event_origin
+                       else "—" }}
+                </strong>
+            </div>
+
+            <div class="detail-field">
+                <span>Версия агента</span>
+                <strong>
+                    {{ event_origin.agent_version
+                       if event_origin and event_origin.agent_version
+                       else "—" }}
+                </strong>
+            </div>
+
+            <div class="detail-field">
+                <span>Источник события</span>
+                <strong>{{ event.source }}</strong>
+            </div>
+
+            <div class="detail-field">
+                <span>Критичность</span>
+
+                <div>
+                    <span class="event-severity-badge {{ event.severity }}">
+                        {{ event.severity | upper }}
+                    </span>
+                </div>
+            </div>
+
+        </div>
+
+    </section>
+
+    <section class="dash-panel">
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Временные метки</h2>
+                <p>Время возникновения и получения события</p>
+            </div>
+        </div>
+
+        <div class="detail-time-grid">
+
+            <div class="detail-time">
+                <span>Время события</span>
+                <strong>
+                    <time datetime="{{ event.occurred_at.isoformat() }}">
+                        {{ event.occurred_at.strftime("%d.%m.%Y %H:%M:%S") }}
+                    </time>
+                </strong>
+                <small>
+                    Часовой пояс: {{ event.occurred_at.strftime("%z") }}
+                </small>
+            </div>
+
+            <div class="detail-time">
+                <span>Время получения системой</span>
+                <strong>
+                    <time datetime="{{ event.received_at.isoformat() }}">
+                        {{ event.received_at.strftime("%d.%m.%Y %H:%M:%S") }}
+                    </time>
+                </strong>
+                <small>
+                    Часовой пояс: {{ event.received_at.strftime("%z") }}
+                </small>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Сообщение события</h2>
+                <p>Содержимое нормализованного события</p>
+            </div>
+        </div>
+
+        <pre class="detail-message">{{ event.message }}</pre>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Структурированные данные</h2>
+                <p>Представление события в формате JSON</p>
+            </div>
+
+            <span class="detail-format">JSON</span>
+        </div>
+
+        <details class="detail-json">
+            <summary>Показать данные события</summary>
+
+            <pre>{{ payload_json }}</pre>
+        </details>
+
+        <p class="detail-note">
+            Чувствительные поля JSON маскируются перед отображением.
+        </p>
+
+    </section>
+
+    <section class="dash-panel">
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Служебная информация</h2>
+                <p>Идентификаторы для расследования</p>
+            </div>
+        </div>
+
+        <div class="detail-identifiers">
+
+            <div class="detail-field">
+                <span>Идентификатор события</span>
+                <code>{{ event.id }}</code>
+            </div>
+
+            <div class="detail-field">
+                <span>Идентификатор агента</span>
+                <code>{{ event.agent_id }}</code>
+            </div>
+
+        </div>
+
+    </section>
+
 </div>
-<details class="event-json">
-    <summary>Показать исходный JSON</summary>
-    <pre>{{ payload_json }}</pre>
-</details>
+
 {% endblock %}

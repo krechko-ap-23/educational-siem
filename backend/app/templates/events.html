@@ -1,48 +1,284 @@
 {% extends "base.html" %}
 {% block title %}События{% endblock %}
-{% block page_title %}События{% endblock %}
+{% block page_title %}Журнал событий{% endblock %}
 
 {% block content %}
-<form class="alert-search event-filters" method="get" action="/ui/events" role="search">
-    <div class="event-filter-field">
-        <label for="event-source">Источник события</label>
-        <input id="event-source" name="source" type="search" value="{{ source_filter }}"
-               maxlength="100" placeholder="Например, journald или windows">
-    </div>
-    <div class="event-filter-field">
-        <label for="event-severity">Уровень</label>
-        <select id="event-severity" name="severity">
-            <option value="">Все уровни</option>
-            {% for level in ["debug", "info", "warning", "error", "critical"] %}
-            <option value="{{ level }}"{% if level == severity_filter %} selected{% endif %}>{{ level }}</option>
-            {% endfor %}
-        </select>
-    </div>
-    <button type="submit">Применить</button>
-    {% if source_filter or severity_filter %}<a href="/ui/events">Сбросить фильтры</a>{% endif %}
-</form>
 
-{% if events %}
-<p>Последние {{ page_size }} событий по времени получения</p>
-<div class="alerts-table-scroll">
-<table class="alerts-table">
-    <thead>
-        <tr><th scope="col">Получено (UTC)</th><th scope="col">Источник</th>
-            <th scope="col">Уровень</th><th scope="col">Сообщение</th></tr>
-    </thead>
-    <tbody>
-    {% for event in events %}
-        <tr>
-            <td>{{ event.received_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
-            <td>{{ event.source }}</td>
-            <td>{{ event.severity }}</td>
-            <td><a href="/ui/events/{{ event.id }}{{ filter_query }}">{{ event.message | truncate(100) }}</a></td>
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
+<div class="event-explorer">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">EVENT EXPLORER</div>
+            <h2>События безопасности</h2>
+            <p>
+                Поиск, фильтрация и анализ журналов
+                подключённых источников
+            </p>
+        </div>
+
+        <div class="explorer-counter">
+            <span>Найдено событий</span>
+            <strong>{{ "{:,}".format(total).replace(",", " ") }}</strong>
+        </div>
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Фильтры событий</h2>
+                <p>Уточните параметры поиска</p>
+            </div>
+        </div>
+
+        <form class="explorer-form"
+              method="get"
+              action="/ui/events"
+              role="search">
+
+            <div class="explorer-search">
+                <label for="event-search">
+                    Поиск по сообщению
+                </label>
+
+                <input id="event-search"
+                       name="q"
+                       type="search"
+                       maxlength="255"
+                       value="{{ search_filter }}"
+                       placeholder="Введите текст для поиска...">
+            </div>
+
+            <div class="explorer-filter-grid">
+
+                <div>
+                    <label for="event-source">
+                        Источник события
+                    </label>
+
+                    <input id="event-source"
+                           name="source"
+                           type="search"
+                           maxlength="100"
+                           value="{{ source_filter }}"
+                           placeholder="linux.journald">
+                </div>
+
+                <div>
+                    <label for="event-server">
+                        Сервер
+                    </label>
+
+                    <input id="event-server"
+                           name="server"
+                           type="search"
+                           maxlength="255"
+                           value="{{ server_filter }}"
+                           placeholder="LINUX01">
+                </div>
+
+                <div>
+                    <label for="event-severity">
+                        Критичность
+                    </label>
+
+                    <select id="event-severity"
+                            name="severity">
+
+                        <option value="">Все уровни</option>
+
+                        {% for level in [
+                            "debug", "info", "warning",
+                            "error", "critical"
+                        ] %}
+
+                        <option value="{{ level }}"
+                            {% if level == severity_filter %}
+                                selected
+                            {% endif %}>
+                            {{ level | upper }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+                <div>
+                    <label for="event-period">
+                        Период получения
+                    </label>
+
+                    <select id="event-period" name="period">
+
+                        {% for value, label in [
+                            ("", "За всё время"),
+                            ("1h", "Последний час"),
+                            ("24h", "Последние 24 часа"),
+                            ("7d", "Последние 7 дней"),
+                            ("30d", "Последние 30 дней")
+                        ] %}
+
+                        <option value="{{ value }}"
+                            {% if value == period_filter %}
+                                selected
+                            {% endif %}>
+                            {{ label }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="explorer-actions">
+
+                <button type="submit"
+                        class="explorer-primary">
+                    Применить фильтры
+                </button>
+
+                <a href="/ui/events"
+                   class="explorer-secondary">
+                    Сбросить
+                </a>
+
+            </div>
+
+        </form>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Результаты поиска</h2>
+
+                {% if total %}
+                <p>Показано {{ start_row }}–{{ end_row }}
+                    из {{ total }} событий</p>
+                {% else %}
+                <p>Нет подходящих записей</p>
+                {% endif %}
+
+            </div>
+
+            <span class="explorer-sort">
+                Сначала новые
+            </span>
+        </div>
+
+        {% if events %}
+
+        <div class="explorer-table-scroll">
+
+            <table class="explorer-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Получено</th>
+                        <th scope="col">Критичность</th>
+                        <th scope="col">Сервер / агент</th>
+                        <th scope="col">Источник</th>
+                        <th scope="col">Сообщение</th>
+                        <th scope="col">Детали</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for event, hostname, agent_name in events %}
+                    <tr>
+                        <td>
+                            <time datetime="{{ event.received_at.isoformat() }}">
+                                {{ event.received_at.strftime("%d.%m.%Y") }}
+
+                                <small>
+                                    {{ event.received_at.strftime("%H:%M:%S %z") }}
+                                </small>
+                            </time>
+                        </td>
+
+                        <td>
+                            <span class="event-severity-badge {{ event.severity }}">
+                                {{ event.severity | upper }}
+                            </span>
+                        </td>
+
+                        <td>
+                            <strong>{{ hostname or "—" }}</strong>
+
+                            <small>
+                                {{ agent_name or "—" }}
+                            </small>
+                        </td>
+
+                        <td>
+                            <code class="event-source">
+                                {{ event.source }}
+                            </code>
+                        </td>
+
+                        <td class="event-message-cell">
+                            {{ event.message | truncate(160) }}
+                        </td>
+
+                        <td>
+                            <a class="explorer-open"
+                               href="/ui/events/{{ event.id }}{{ filter_query }}"
+                               aria-label="Открыть событие {{ event.id }}">
+                                Открыть
+                            </a>
+                        </td>
+
+                    </tr>
+                    {% endfor %}
+                </tbody>
+
+            </table>
+
+        </div>
+
+        <nav class="explorer-pagination"
+             aria-label="Страницы событий">
+
+            <span>Страница {{ page }} из {{ total_pages }}</span>
+
+            <div>
+
+                {% if page > 1 %}
+                <a href="/ui/events{{ previous_query }}">
+                    ← Назад
+                </a>
+                {% endif %}
+
+                <strong>{{ page }}</strong>
+
+                {% if page < total_pages %}
+                <a href="/ui/events{{ next_query }}">
+                    Далее →
+                </a>
+                {% endif %}
+
+            </div>
+
+        </nav>
+
+        {% else %}
+
+        <div class="explorer-empty">
+            <h3>События не найдены</h3>
+            <p>Попробуйте изменить параметры поиска.</p>
+            <a href="/ui/events" class="explorer-secondary">
+                Сбросить фильтры
+            </a>
+        </div>
+
+        {% endif %}
+
+    </section>
+
 </div>
-{% else %}
-<p class="alert-status-empty">События не найдены</p>
-{% endif %}
+
 {% endblock %}
