@@ -1,4 +1,4 @@
-﻿param(
+param(
     [string]$DataDir = (
         Join-Path $env:LOCALAPPDATA "EducationalSIEM"
     )
@@ -74,6 +74,125 @@ function Save-Cursor {
     }
 }
 
+function Read-ValidatedCursor {
+    param(
+        [string]$Path,
+        [string[]]$Channels
+    )
+
+    $state = Import-Clixml -LiteralPath $Path -ErrorAction Stop
+
+    if ($state -isnot [hashtable]) {
+        throw "Invalid cursor state type"
+    }
+
+    foreach ($channel in $Channels) {
+        if (-not $state.ContainsKey($channel)) {
+            throw "Missing cursor for $channel"
+        }
+    }
+
+    foreach ($key in $state.Keys) {
+        if (
+            $key -isnot [string] -or
+            $supportedChannels -cnotcontains $key
+        ) {
+            throw "Invalid cursor channel"
+        }
+
+        $value = $state[$key]
+
+        if (
+            ($value -isnot [int] -and
+             $value -isnot [long]) -or
+            $value -lt 0
+        ) {
+            throw "Invalid cursor position"
+        }
+    }
+
+    return $state
+}
+
+function Read-CursorWithRecovery {
+    param([string[]]$Channels)
+
+    $backupFile = "$cursorFile.bak"
+
+    $primaryExists = Test-Path -LiteralPath $cursorFile -PathType Leaf
+
+    if ($primaryExists) {
+        try {
+            return (Read-ValidatedCursor `
+                -Path $cursorFile `
+                -Channels $Channels)
+        }
+        catch {
+            Write-Log "WARNING: Primary cursor is invalid."
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $backupFile -PathType Leaf)) {
+        if (-not $primaryExists) {
+            throw "cursor.xml missing. Refusing to reset event positions."
+        }
+
+        throw "Cursor invalid and backup missing. Refusing to reset event positions."
+    }
+
+    try {
+        $null = Read-ValidatedCursor `
+            -Path $backupFile `
+            -Channels $Channels
+    }
+    catch {
+        throw "Cursor backup invalid. Refusing to reset event positions."
+    }
+
+    $recoveryId = [guid]::NewGuid().ToString("N")
+
+    $tempFile = Join-Path $dir (
+        "cursor-recovery-" + $recoveryId + ".tmp"
+    )
+
+    try {
+        [System.IO.File]::Copy(
+            $backupFile,
+            $tempFile,
+            $false
+        )
+
+        $state = Read-ValidatedCursor `
+            -Path $tempFile `
+            -Channels $Channels
+
+        if ($primaryExists) {
+            $corruptedFile = "$cursorFile.corrupted-$recoveryId"
+
+            [System.IO.File]::Replace(
+                $tempFile,
+                $cursorFile,
+                $corruptedFile
+            )
+        }
+        else {
+            [System.IO.File]::Move(
+                $tempFile,
+                $cursorFile
+            )
+        }
+
+        Write-Log "WARNING: Cursor restored from backup. Previously accepted events may be replayed."
+
+        return $state
+    }
+    finally {
+        if (Test-Path -LiteralPath $tempFile) {
+            Remove-Item -LiteralPath $tempFile -Force
+        }
+    }
+}
+
 # Prevent concurrent collector runs.
 try {
     $lock = [System.IO.File]::Open(
@@ -131,17 +250,7 @@ try {
         throw "Duplicate event channels"
     }
 
-    if (-not (Test-Path -LiteralPath $cursorFile)) {
-        throw "cursor.xml missing. Refusing to reset event positions."
-    }
-
-    $cursor = Import-Clixml -LiteralPath $cursorFile
-
-    foreach ($channel in $channels) {
-        if (-not $cursor.ContainsKey($channel)) {
-            throw "Missing cursor for $channel"
-        }
-    }
+    $cursor = Read-CursorWithRecovery -Channels $channels
 
     $agentConfig = Get-Content -LiteralPath $tokenFile -Raw |
         ConvertFrom-Json
