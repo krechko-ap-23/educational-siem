@@ -95,6 +95,9 @@ echo "===== MAIN COMPOSE CONFIGURATION ====="
 
 docker compose -f docker-compose.yml config --quiet
 
+echo "===== DEPLOYMENT VERIFICATION ====="
+bash scripts/check_deployment.sh
+
 echo "===== COLLECTOR TESTS ====="
 
 python3 -m unittest discover \
