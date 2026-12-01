@@ -5,81 +5,385 @@
 
 {% block content %}
 
-<form class="alert-search" method="get" action="/ui/alerts" role="search">
-    {% if selected_status %}
-    <input type="hidden" name="status" value="{{ selected_status }}">
-    {% endif %}
-    <label for="alert-search">Поиск оповещений</label>
-    <input id="alert-search" name="q" type="search" value="{{ search }}"
-           maxlength="255" placeholder="Правило, объект или IP-адрес">
-    <button type="submit">Найти</button>
-    {% if search %}
-    <a href="/ui/alerts{{ clear_search_query }}">Очистить поиск</a>
-    {% endif %}
-</form>
+<div class="alert-console">
 
+    <section class="dash-intro">
 
-<nav class="alert-status-filter" aria-label="Фильтр по статусу">
-    <ul>
-        {% for value, label in [
-            (none, "Все"),
-            ("new", "Новые"),
-            ("in_progress", "В работе"),
-            ("closed", "Закрытые")
+        <div>
+            <div class="dash-eyebrow">ALERT MANAGEMENT</div>
+            <h2>Оповещения безопасности</h2>
+            <p>
+                Анализ результатов обнаружения
+                и управление расследованиями
+            </p>
+        </div>
+
+        <div class="explorer-counter">
+            <span>Найдено оповещений</span>
+            <strong>{{ "{:,}".format(total).replace(",", " ") }}</strong>
+        </div>
+
+    </section>
+
+    <nav class="alert-summary-grid"
+         aria-label="Фильтр по статусу">
+
+        {% for value, label, color in [
+            (none, "Все", "teal"),
+            ("new", "Новые", "blue"),
+            ("in_progress", "В работе", "amber"),
+            ("closed", "Закрытые", "green")
         ] %}
-        <li>
-            <a href="/ui/alerts{{ status_queries[value] }}"
-               {% if selected_status == value %}aria-current="true"{% endif %}>{{ label }}</a>
-        </li>
-        {% endfor %}
-    </ul>
-</nav>
 
-{% if search and not alerts %}
-<p class="alert-status-empty">По запросу ничего не найдено</p>
-{% elif selected_status and not alerts %}
-<p class="alert-status-empty">Нет оповещений с этим статусом</p>
-{% else %}
-{% if alerts %}
-<div class="alerts-table-scroll" tabindex="0" role="region" aria-label="Последние оповещения">
-<table class="alerts-table">
-    <caption>Последние оповещения</caption>
-    <thead>
-        <tr>
-            <th scope="col">Создано (UTC)</th>
-            <th scope="col">Правило</th>
-            <th scope="col">Событий</th>
-            <th scope="col">Статус</th>
-        </tr>
-    </thead>
-    <tbody>
-        {% set statuses = {"new": "Новое", "in_progress": "В работе", "closed": "Закрыто"} %}
-        {% for alert in alerts %}
-        <tr>
-            <td>{{ alert.created_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
-            <td><a href="/ui/alerts/{{ alert.id }}{{ filter_query }}">{{ alert.rule_id }}</a></td>
-            <td>{{ alert.event_count }}</td>
-            <td>{{ statuses.get(alert.status, alert.status) }}</td>
-        </tr>
+        <a href="/ui/alerts{{ status_queries[value] }}"
+           class="alert-summary-card {{ color }}"
+           {% if selected_status == value %}aria-current="true"{% endif %}>
+
+            <span>{{ label }}</span>
+
+            <strong>
+                {{ total_all if value is none
+                   else status_counts.get(value, 0) }}
+            </strong>
+
+            {% if selected_status == value %}
+            <small>Выбранный статус</small>
+            {% else %}
+            <small>Показать оповещения</small>
+            {% endif %}
+
+        </a>
+
         {% endfor %}
-    </tbody>
-</table>
+
+    </nav>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Поиск оповещений</h2>
+                <p>Правило, приоритет, сервер, объект или IP-адрес</p>
+            </div>
+        </div>
+
+        <form class="explorer-form"
+              method="get"
+              action="/ui/alerts"
+              role="search">
+
+            {% if selected_status %}
+            <input type="hidden"
+                   name="status"
+                   value="{{ selected_status }}">
+            {% endif %}
+
+            <div>
+                <label for="alert-search">Поисковый запрос</label>
+
+                <input id="alert-search"
+                       name="q"
+                       type="search"
+                       maxlength="255"
+                       value="{{ search }}"
+                       placeholder="Например: SSH, high, LINUX01">
+            </div>
+
+
+            <div class="alert-filter-grid">
+
+                <div>
+                    <label for="alert-priority">
+                        Приоритет правила
+                    </label>
+
+                    <select id="alert-priority" name="priority">
+
+                        {% for value, label in [
+                            ("", "Все приоритеты"),
+                            ("critical", "CRITICAL"),
+                            ("high", "HIGH"),
+                            ("medium", "MEDIUM"),
+                            ("low", "LOW"),
+                            ("info", "INFO"),
+                            ("unknown", "Не определён")
+                        ] %}
+
+                        <option value="{{ value }}"
+                            {% if value == priority_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+                <div>
+                    <label for="alert-kind">
+                        Тип оповещения
+                    </label>
+
+                    <select id="alert-kind" name="kind">
+
+                        {% for value, label in [
+                            ("", "Все типы"),
+                            ("synthetic", "Синтетические"),
+                            ("collected", "Из журналов")
+                        ] %}
+
+                        <option value="{{ value }}"
+                            {% if value == kind_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+                <div>
+                    <label for="alert-period">
+                        Период создания
+                    </label>
+
+                    <select id="alert-period" name="period">
+
+                        {% for value, label in [
+                            ("", "За всё время"),
+                            ("1h", "Последний час"),
+                            ("24h", "Последние 24 часа"),
+                            ("7d", "Последние 7 дней"),
+                            ("30d", "Последние 30 дней")
+                        ] %}
+
+                        <option value="{{ value }}"
+                            {% if value == period_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+
+                        {% endfor %}
+
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="explorer-actions">
+
+                <button type="submit"
+                        class="explorer-primary">
+                    Найти
+                </button>
+
+                {% if search %}
+                <a class="explorer-secondary"
+                   href="/ui/alerts{{ clear_search_query }}">Очистить поиск</a>
+                {% endif %}
+
+                <a class="explorer-secondary"
+                   href="/ui/alerts">
+                    Сбросить всё
+                </a>
+
+            </div>
+
+        </form>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Результаты обнаружения</h2>
+
+                {% if alerts %}
+                <p>
+                    Показано {{ start_row }}–{{ end_row }}
+                    из {{ total }} оповещений
+                </p>
+                {% else %}
+                <p>Нет подходящих записей</p>
+                {% endif %}
+            </div>
+
+            <span class="explorer-sort">
+                Сначала новые
+            </span>
+        </div>
+
+        {% if alerts %}
+
+        {% set statuses = {
+            "new": "Новое",
+            "in_progress": "В работе",
+            "closed": "Закрыто"
+        } %}
+
+        <div class="explorer-table-scroll"
+             tabindex="0"
+             role="region"
+             aria-label="Последние оповещения">
+
+            <table class="explorer-table alert-console-table">
+
+                <thead>
+                    <tr>
+                        <th scope="col">Создано</th>
+                        <th scope="col">Правило обнаружения</th>
+                        <th scope="col">Приоритет правила</th>
+                        <th scope="col">Сервер / объект</th>
+                        <th scope="col">Событий</th>
+                        <th scope="col">Статус</th>
+                        <th scope="col">Тип</th>
+                        <th scope="col">Расследование</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+
+                    {% for alert in alerts %}
+                    {% set rule = rules.get(alert.rule_id) %}
+
+                    <tr>
+
+                        <td>
+                            <time datetime="{{ alert.created_at.isoformat() }}">
+                                {{ alert.created_at.strftime("%d.%m.%Y") }}
+
+                                <small>
+                                    {{ alert.created_at.strftime("%H:%M:%S %z") }}
+                                </small>
+                            </time>
+                        </td>
+
+                        <td class="alert-rule-cell">
+
+                            {% if rule %}
+                            <strong>{{ rule.title }}</strong>
+                            {% endif %}
+
+                            <small>
+                                <a href="/ui/alerts/{{ alert.id }}{{ filter_query }}">{{ alert.rule_id }}</a>
+                            </small>
+
+                        </td>
+
+                        <td>
+                            {% if rule %}
+                            <span class="alert-priority {{ rule.severity }}">
+                                {{ rule.severity | upper }}
+                            </span>
+                            {% else %}
+                            <span class="alert-priority unknown">
+                                Не определён
+                            </span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <strong>
+                                {{ server_names.get(alert.server_id, "—") }}
+                            </strong>
+
+                            <small>
+                                {{ alert.subject_key }}
+                            </small>
+
+                            {% if alert.src_ip %}
+                            <small>{{ alert.src_ip }}</small>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <strong>{{ alert.event_count }}</strong>
+                        </td>
+
+                        <td>
+                            <span class="alert-state {{ alert.status }}">
+                                {{ statuses.get(alert.status, alert.status) }}
+                            </span>
+                        </td>
+
+                        <td>
+                            {% if alert.synthetic %}
+                            <span class="alert-kind synthetic">
+                                Синтетическое
+                            </span>
+                            {% else %}
+                            <span class="alert-kind collected">
+                                Из журналов
+                            </span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <a class="explorer-open"
+                               href="/ui/alerts/{{ alert.id }}{{ filter_query }}">
+                                Открыть
+                            </a>
+                        </td>
+
+                    </tr>
+
+                    {% endfor %}
+
+                </tbody>
+            </table>
+
+        </div>
+
+        <nav class="explorer-pagination"
+             aria-label="Страницы оповещений">
+
+            <span>
+                Страница {{ page_number }} из {{ total_pages }}
+            </span>
+
+            <div>
+
+                {% if page_number > 1 %}
+                <a href="/ui/alerts{{ previous_query }}">Назад</a>
+                {% endif %}
+
+                <strong>{{ page_number }}</strong>
+
+                {% if has_next_page %}
+                <a href="/ui/alerts{{ next_query }}">Далее</a>
+                {% endif %}
+
+            </div>
+
+        </nav>
+
+        {% else %}
+
+        <div class="explorer-empty">
+
+            {% if search %}
+            <h3>По запросу ничего не найдено</h3>
+
+            {% elif selected_status %}
+            <h3>Нет оповещений с этим статусом</h3>
+
+            {% else %}
+            <h3>Оповещений пока нет.</h3>
+            {% endif %}
+
+            <p>Измените параметры поиска или выберите другой статус.</p>
+
+            <a href="/ui/alerts"
+               class="explorer-secondary">
+                Показать все
+            </a>
+
+        </div>
+
+        {% endif %}
+
+    </section>
+
 </div>
-{% else %}
-<p>Оповещений пока нет.</p>
-{% endif %}
-{% endif %}
-
-{% if page_number > 1 or has_next_page %}
-<nav aria-label="Страницы оповещений">
-    {% if page_number > 1 %}
-    <a href="/ui/alerts{{ previous_query }}">Назад</a>
-    {% endif %}
-    <span>Страница {{ page_number }}</span>
-    {% if has_next_page %}
-    <a href="/ui/alerts{{ next_query }}">Далее</a>
-    {% endif %}
-</nav>
-{% endif %}
 
 {% endblock %}
