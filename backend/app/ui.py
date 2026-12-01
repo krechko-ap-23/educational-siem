@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
+from app.dashboard import build_dashboard
 from app.models import Agent, Alert, AlertStatusHistory, Event, Server
 
 router = APIRouter(prefix="/ui", include_in_schema=False)
@@ -146,6 +147,7 @@ def overview(request: Request, db: Session = Depends(get_db)):
             "event_count": event_count,
             "alert_count": alert_count,
             "status_counts": status_counts,
+            "dashboard": build_dashboard(db, since, now),
         },
         headers={"Cache-Control": "no-store"},
     )

@@ -1,33 +1,424 @@
 {% extends "base.html" %}
 
+{% block title %}Панель мониторинга{% endblock %}
+{% block page_title %}Обзор безопасности{% endblock %}
+
+{% macro number(value) -%}
+{{ "{:,}".format(value).replace(",", " ") }}
+{%- endmacro %}
+
+{% macro timeline_chart(key, label, color) %}
+{% set peak = [1, dashboard.timeline | map(attribute=key) | max] | max %}
+
+<div class="dash-chart-card">
+    <div class="dash-chart-heading">
+        <h3>{{ label }}</h3>
+        <span class="dash-chart-legend {{ color }}">
+            Последние 24 часа
+        </span>
+    </div>
+
+    <svg class="dash-chart {{ color }}"
+         viewBox="0 0 720 165"
+         role="img"
+         aria-label="{{ label }} по часовым интервалам, UTC">
+
+        {% for y in [18, 45, 72, 99, 126] %}
+        <line x1="52" y1="{{ y }}"
+              x2="706" y2="{{ y }}"
+              class="dash-grid-line"/>
+        {% endfor %}
+
+        <text x="45" y="22" text-anchor="end">
+            {{ peak }}
+        </text>
+        <text x="45" y="130" text-anchor="end">0</text>
+
+        {% for item in dashboard.timeline %}
+        {% set bar_height = (item[key] / peak * 108) | round(2) %}
+        {% set x = 56 + loop.index0 * 27 %}
+
+        <rect x="{{ x }}"
+              y="{{ 126 - bar_height }}"
+              width="19"
+              height="{{ bar_height }}"
+              rx="3"
+              class="dash-chart-bar">
+            <title>{{ item.label }} UTC: {{ item[key] }}</title>
+        </rect>
+
+        {% if loop.index0 % 4 == 0 %}
+        <text x="{{ x + 9 }}"
+              y="148"
+              text-anchor="middle">
+            {{ item.label }}
+        </text>
+        {% endif %}
+        {% endfor %}
+    </svg>
+</div>
+{% endmacro %}
+
 {% block content %}
 
-<section aria-labelledby="overview-status-heading">
-    <h2 id="overview-status-heading">Оповещения по статусам за всё время</h2>
-    <ul class="overview-status-grid">
-        {% for status, label in [
-            ("new", "Новые"),
-            ("in_progress", "В работе"),
-            ("closed", "Закрытые")
-        ] %}
-        <li>
-            <a href="/ui/alerts?status={{ status }}">
-                {{ label }} <strong>{{ status_counts.get(status, 0) }}</strong>
-            </a>
-        </li>
-        {% endfor %}
-    </ul>
-</section>
+<div class="dashboard">
 
-<p>Последние 24 часа</p>
-<dl class="metrics">
-    <div class="metric">
-        <dt>Получено событий</dt>
-        <dd>{{ event_count }}</dd>
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">SOC DASHBOARD</div>
+            <h2>Состояние безопасности</h2>
+            <p>Мониторинг событий и результатов обнаружения</p>
+        </div>
+
+        <div class="dash-refresh">
+            <span class="dash-refresh-label">
+                Последнее обновление, UTC
+            </span>
+            <strong>
+                {{ dashboard.updated_at[:19].replace("T", " ") }}
+            </strong>
+            <a href="/ui" class="dash-refresh-button">
+                Обновить
+            </a>
+        </div>
+    </section>
+
+    <div class="dash-section-label">
+        ПОКАЗАТЕЛИ ЗА ПОСЛЕДНИЕ 24 ЧАСА
     </div>
-    <div class="metric">
-        <dt>Создано оповещений</dt>
-        <dd>{{ alert_count }}</dd>
+
+    <section class="dash-kpis"
+             aria-label="Основные показатели">
+
+        <a href="/ui/events" class="dash-kpi teal">
+            <span class="dash-kpi-label">
+                Получено событий
+            </span>
+            <strong>{{ number(event_count) }}</strong>
+            <small>Все источники</small>
+        </a>
+
+        <a href="/ui/alerts" class="dash-kpi blue">
+            <span class="dash-kpi-label">
+                Создано оповещений
+            </span>
+            <strong>{{ number(alert_count) }}</strong>
+            <small>Результаты корреляции</small>
+        </a>
+
+        <a href="/ui/events?severity=critical"
+           class="dash-kpi red">
+            <span class="dash-kpi-label">
+                Критические события
+            </span>
+            <strong>
+                {{ number(dashboard.severities[-1]["count"]) }}
+            </strong>
+            <small>Уровень critical</small>
+        </a>
+
+        <a href="/ui/sources" class="dash-kpi green">
+            <span class="dash-kpi-label">
+                Активность агентов
+            </span>
+            <strong>
+                {{ dashboard.agents.seen_24h }}
+                <span class="dash-kpi-total">
+                    / {{ dashboard.agents.enabled }}
+                </span>
+            </strong>
+            <small>
+                Отметившиеся / включённые агенты
+            </small>
+        </a>
+
+    </section>
+
+    <section class="dash-panel">
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Динамика активности</h2>
+                <p>Почасовое распределение, UTC</p>
+            </div>
+        </div>
+
+        <div class="dash-two">
+            {{ timeline_chart("events", "События", "teal") }}
+            {{ timeline_chart("alerts", "Оповещения", "blue") }}
+        </div>
+
+        <details class="dash-details">
+            <summary>Показать числовые данные</summary>
+
+            <div class="dash-table-scroll">
+                <table class="dash-table">
+                    <thead>
+                        <tr>
+                            <th>Начало интервала, UTC</th>
+                            <th>События</th>
+                            <th>Оповещения</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in dashboard.timeline %}
+                        <tr>
+                            <td>
+                                {{ item.timestamp[:10] }}
+                                {{ item.label }}
+                            </td>
+                            <td>{{ number(item.events) }}</td>
+                            <td>{{ number(item.alerts) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+
+    </section>
+
+    <section class="dash-panel"
+             aria-labelledby="overview-status-heading">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2 id="overview-status-heading">
+                    Оповещения по статусам за всё время
+                </h2>
+                <p>Состояние обработки инцидентов</p>
+            </div>
+        </div>
+
+        <div class="dash-status-grid">
+
+            {% for status, label, color in [
+                ("new", "Новые", "blue"),
+                ("in_progress", "В работе", "amber"),
+                ("closed", "Закрытые", "green")
+            ] %}
+            <a class="dash-status-card {{ color }}"
+               href="/ui/alerts?status={{ status }}">
+                {{ label }}
+                <strong>{{ number(status_counts.get(status, 0)) }}</strong>
+            </a>
+            {% endfor %}
+
+        </div>
+
+    </section>
+
+    <div class="dash-two">
+
+        <section class="dash-panel">
+            <div class="dash-panel-heading">
+                <div>
+                    <h2>Критичность событий</h2>
+                    <p>Распределение за 24 часа</p>
+                </div>
+            </div>
+
+            {% set max_severity = [
+                1,
+                dashboard.severities | map(attribute="count") | max
+            ] | max %}
+
+            <div class="dash-ranking">
+
+                {% for item in dashboard.severities | reverse %}
+                <a class="dash-ranking-row"
+                   href="/ui/events?severity={{ item.name }}">
+
+                    <div class="dash-ranking-header">
+                        <span class="dash-severity {{ item.name }}">
+                            {{ item.name | upper }}
+                        </span>
+                        <strong>{{ number(item["count"]) }}</strong>
+                    </div>
+
+                    <meter class="dash-meter {{ item.name }}"
+                           min="0"
+                           max="{{ max_severity }}"
+                           value="{{ item['count'] }}"
+                           aria-label="{{ item.name }}">
+                    </meter>
+
+                </a>
+                {% endfor %}
+
+            </div>
+        </section>
+
+        <section class="dash-panel">
+            <div class="dash-panel-heading">
+                <div>
+                    <h2>Источники событий</h2>
+                    <p>Наиболее активные типы журналов</p>
+                </div>
+            </div>
+
+            {% if dashboard.sources %}
+
+            {% set source_max = [
+                1, dashboard.sources[0]["count"]
+            ] | max %}
+
+            <div class="dash-ranking">
+
+                {% for item in dashboard.sources %}
+                <a class="dash-ranking-row"
+                   href="/ui/events?source={{ item.name | urlencode }}">
+
+                    <div class="dash-ranking-header">
+                        <span>{{ item.name }}</span>
+                        <strong>{{ number(item["count"]) }}</strong>
+                    </div>
+
+                    <meter class="dash-meter teal"
+                           min="0"
+                           max="{{ source_max }}"
+                           value="{{ item['count'] }}"
+                           aria-label="{{ item.name }}">
+                    </meter>
+
+                </a>
+                {% endfor %}
+
+            </div>
+
+            {% else %}
+            <p class="dash-empty">
+                Нет данных за последние 24 часа.
+            </p>
+            {% endif %}
+
+        </section>
+
     </div>
-</dl>
+
+    <section class="dash-panel">
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Популярные правила обнаружения</h2>
+                <p>Количество оповещений за 24 часа</p>
+            </div>
+            <a href="/ui/rules" class="dash-link">
+                Все правила
+            </a>
+        </div>
+
+        {% if dashboard.top_rules %}
+
+        {% set rule_max = [
+            1, dashboard.top_rules[0]["count"]
+        ] | max %}
+
+        <div class="dash-ranking">
+
+            {% for item in dashboard.top_rules %}
+            <a class="dash-ranking-row"
+               href="/ui/alerts?q={{ item.rule_id | urlencode }}">
+
+                <div class="dash-ranking-header">
+                    <code>{{ item.rule_id }}</code>
+                    <strong>{{ number(item["count"]) }}</strong>
+                </div>
+
+                <meter class="dash-meter amber"
+                       min="0"
+                       max="{{ rule_max }}"
+                       value="{{ item['count'] }}"
+                       aria-label="{{ item.rule_id }}">
+                </meter>
+
+            </a>
+            {% endfor %}
+
+        </div>
+
+        {% else %}
+        <p class="dash-empty">
+            За последние 24 часа правила не создавали оповещений.
+        </p>
+        {% endif %}
+
+    </section>
+
+    <section class="dash-panel">
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Последние оповещения</h2>
+                <p>Пять последних за 24 часа</p>
+            </div>
+            <a href="/ui/alerts" class="dash-link">
+                Все оповещения
+            </a>
+        </div>
+
+        {% if dashboard.recent_alerts %}
+
+        <div class="dash-table-scroll">
+            <table class="dash-table">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Правило</th>
+                        <th>Сервер</th>
+                        <th>Тип</th>
+                        <th>Статус</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for alert in dashboard.recent_alerts %}
+                    <tr>
+                        <td>
+                            {{ alert.created_at.strftime("%d.%m %H:%M %z") }}
+                        </td>
+
+                        <td>
+                            <a class="dash-link"
+                               href="/ui/alerts/{{ alert.id }}">
+                                {{ alert.rule_id }}
+                            </a>
+                        </td>
+
+                        <td>{{ alert.hostname }}</td>
+
+                        <td>
+                            {% if alert.synthetic %}
+                            <span class="dash-badge amber">
+                                Синтетическое
+                            </span>
+                            {% else %}
+                            <span class="dash-badge teal">
+                                Из журналов
+                            </span>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            <span class="dash-badge {{ alert.status }}">
+                                {{ {
+                                    "new": "Новое",
+                                    "in_progress": "В работе",
+                                    "closed": "Закрыто"
+                                }.get(alert.status, alert.status) }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% else %}
+        <p class="dash-empty">
+            За последние 24 часа нет оповещений.
+        </p>
+        {% endif %}
+
+    </section>
+
+</div>
+
 {% endblock %}
