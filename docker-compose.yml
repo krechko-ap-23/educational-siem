@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:17-alpine
-    container_name: siem-db
+    container_name: "${SIEM_CONTAINER_PREFIX:-siem}-db"
     restart: unless-stopped
 
     environment:
@@ -22,7 +22,7 @@ services:
 
   api:
     build: ./backend
-    container_name: siem-api
+    container_name: "${SIEM_CONTAINER_PREFIX:-siem}-api"
     restart: unless-stopped
 
     environment:
@@ -37,7 +37,7 @@ services:
 
   correlator:
     build: ./backend
-    container_name: siem-correlator
+    container_name: "${SIEM_CONTAINER_PREFIX:-siem}-correlator"
     restart: unless-stopped
 
     volumes:
@@ -55,10 +55,10 @@ services:
           python -m app.windows_correlate --apply || exit 1
           python -m app.nginx_correlate --apply || exit 1
           python -m app.ssh_real_correlate --apply || exit 1
-          python -m app.windows_security_correlate --apply --since 2026-11-24T19:56:57Z || exit 1
-          python -m app.windows_sequence_correlate --apply --since 2026-11-24T19:59:00Z || exit 1
-          python -m app.ssh_sequence_correlate --apply --since 2026-11-24T20:15:53Z || exit 1
-          python -m app.powershell_correlate --apply --since 2026-11-24T21:11:32Z || exit 1
+          python -m app.windows_security_correlate --apply --since "${SIEM_WINDOWS_SECURITY_SINCE:-2026-11-24T19:56:57Z}" || exit 1
+          python -m app.windows_sequence_correlate --apply --since "${SIEM_WINDOWS_SEQUENCE_SINCE:-2026-11-24T19:59:00Z}" || exit 1
+          python -m app.ssh_sequence_correlate --apply --since "${SIEM_SSH_SEQUENCE_SINCE:-2026-11-24T20:15:53Z}" || exit 1
+          python -m app.powershell_correlate --apply --since "${SIEM_POWERSHELL_SINCE:-2026-11-24T21:11:32Z}" || exit 1
           python -m app.linux_audit_correlate --apply --since "${SIEM_LINUX_AUDIT_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           python -m app.linux_sudo_correlate --apply --since "${SIEM_LINUX_SUDO_SINCE:-1970-01-01T00:00:00Z}" || exit 1
           python -m app.nginx_security_correlate --apply --since "${SIEM_NGINX_SECURITY_SINCE:-1970-01-01T00:00:00Z}" || exit 1
@@ -72,8 +72,11 @@ services:
 
   proxy:
     image: caddy:2-alpine
-    container_name: siem-proxy
+    container_name: "${SIEM_CONTAINER_PREFIX:-siem}-proxy"
     restart: unless-stopped
+
+    environment:
+      SIEM_HTTPS_HOST: ${SIEM_HTTPS_HOST:-siem.lab.test}
 
     ports:
       - "${SIEM_BIND_IP:-127.0.0.1}:${SIEM_HTTPS_PORT:-9443}:443"

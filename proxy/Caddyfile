@@ -1,4 +1,4 @@
-https://localhost, https://siem.lab.test {
-    tls internal
-    reverse_proxy api:8000
+https://localhost, https://{$SIEM_HTTPS_HOST:siem.lab.test} {
+	tls internal
+	reverse_proxy api:8000
 }
