@@ -599,25 +599,181 @@ def event_list_query(
 
 
 @router.get("/lab")
-def lab_page(request: Request, db: Session = Depends(get_db)):
+def lab_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=255)] = "",
+    status: Annotated[str, Query(max_length=32)] = "",
+    rule: Annotated[str, Query(max_length=255)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+):
     settings()
     token = request.cookies.get(COOKIE, "")
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
 
-    statement = (
-        select(Alert)
-        .where(Alert.synthetic.is_(True))
-        .order_by(Alert.created_at.desc(), Alert.id.desc())
-        .limit(ALERTS_PAGE_SIZE)
+    q = q.strip()
+    status = status.strip()
+    rule = rule.strip()
+
+    statuses = {
+        "new": "Новое",
+        "in_progress": "В работе",
+        "closed": "Закрыто",
+    }
+
+    if status and status not in statuses:
+        raise HTTPException(422, "Неизвестный статус")
+
+    catalog = {item.id: item for item in ALL_RULES}
+
+    synthetic = Alert.synthetic.is_(True)
+
+    rows = db.execute(
+        select(
+            Alert.rule_id,
+            Alert.status,
+            func.count(),
+        )
+        .where(synthetic)
+        .group_by(Alert.rule_id, Alert.status)
+    ).all()
+
+    stats = {
+        "total": 0,
+        "new": 0,
+        "in_progress": 0,
+        "closed": 0,
+    }
+    by_rule = {}
+
+    for rule_id, alert_status, count in rows:
+        stats["total"] += count
+        if alert_status in statuses:
+            stats[alert_status] += count
+        by_rule[rule_id] = (
+            by_rule.get(rule_id, 0) + count
+        )
+
+    scenario_ids = set(by_rule)
+
+    if "ssh_failed_login_v1" in catalog:
+        scenario_ids.add("ssh_failed_login_v1")
+
+    def lab_url(
+        target_page=1,
+        target_status=status,
+        target_rule=rule,
+        target_q=q,
+    ):
+        params = {}
+        if target_q:
+            params["q"] = target_q
+        if target_status:
+            params["status"] = target_status
+        if target_rule:
+            params["rule"] = target_rule
+        if target_page > 1:
+            params["page"] = target_page
+        return "/ui/lab" + (
+            "?" + urlencode(params) if params else ""
+        )
+
+    scenarios = []
+
+    for rule_id in sorted(scenario_ids):
+        item = catalog.get(rule_id)
+        scenarios.append({
+            "id": rule_id,
+            "title": item.title if item else rule_id,
+            "source": item.source if item else None,
+            "description": (
+                item.description if item else None
+            ),
+            "severity": item.severity if item else None,
+            "count": by_rule.get(rule_id, 0),
+            "url": lab_url(
+                target_status="",
+                target_rule=rule_id,
+                target_q="",
+            ),
+        })
+
+    conditions = [synthetic]
+
+    if status:
+        conditions.append(Alert.status == status)
+
+    if rule:
+        conditions.append(Alert.rule_id == rule)
+
+    if q:
+        matching = [
+            item.id for item in ALL_RULES
+            if q.casefold() in item.title.casefold()
+        ]
+        conditions.append(or_(
+            Alert.rule_id.icontains(q, autoescape=True),
+            Alert.subject_key.icontains(q, autoescape=True),
+            Alert.rule_id.in_(matching),
+        ))
+
+    matched = db.scalar(
+        select(func.count())
+        .select_from(Alert)
+        .where(*conditions)
+    ) or 0
+
+    page_count = max(
+        1,
+        (matched + ALERTS_PAGE_SIZE - 1)
+        // ALERTS_PAGE_SIZE,
     )
+
+    page = min(page, page_count)
+    offset = (page - 1) * ALERTS_PAGE_SIZE
+
+    alerts = db.scalars(
+        select(Alert)
+        .where(*conditions)
+        .order_by(
+            Alert.created_at.desc(),
+            Alert.id.desc(),
+        )
+        .offset(offset)
+        .limit(ALERTS_PAGE_SIZE)
+    ).all()
+
     return templates.TemplateResponse(
         request=request,
         name="lab.html",
         context={
             "active_page": "lab",
-            "alerts": db.scalars(statement).all(),
+            "alerts": alerts,
             "page_size": ALERTS_PAGE_SIZE,
+            "statuses": statuses,
+            "stats": stats,
+            "scenarios": scenarios,
+            "catalog": catalog,
+            "q": q,
+            "status_filter": status,
+            "rule_filter": rule,
+            "matched": matched,
+            "page": page,
+            "page_count": page_count,
+            "first_item": offset + 1 if matched else 0,
+            "last_item": offset + len(alerts),
+            "status_links": {
+                key: lab_url(target_status=key)
+                for key in ("", *statuses)
+            },
+            "prev_url": (
+                lab_url(page - 1) if page > 1 else None
+            ),
+            "next_url": (
+                lab_url(page + 1)
+                if page < page_count else None
+            ),
         },
         headers={"Cache-Control": "no-store"},
     )

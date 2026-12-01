@@ -3,35 +3,265 @@
 {% block page_title %}Лаборатория{% endblock %}
 
 {% block content %}
-<h2>Учебные оповещения</h2>
-<p>Здесь можно разобрать учебный инцидент: открыть связанные события, взять его в работу
-   и закрыть с заметкой. Показано до {{ page_size }} последних учебных оповещений.</p>
+<div class="lab-page">
 
-{% if alerts %}
-{% set statuses = {"new": "Новое", "in_progress": "В работе", "closed": "Закрыто"} %}
-<div class="alerts-table-scroll">
-<table class="alerts-table">
-    <thead>
-        <tr>
-            <th scope="col">Создано (UTC)</th>
-            <th scope="col">Правило</th>
-            <th scope="col">Событий</th>
-            <th scope="col">Статус</th>
-        </tr>
-    </thead>
-    <tbody>
-    {% for alert in alerts %}
-        <tr>
-            <td>{{ alert.created_at.strftime("%d.%m.%Y %H:%M:%S") }}</td>
-            <td><a href="/ui/alerts/{{ alert.id }}?from_lab=1">{{ alert.rule_id }}</a></td>
-            <td>{{ alert.event_count }}</td>
-            <td>{{ statuses.get(alert.status, alert.status) }}</td>
-        </tr>
-    {% endfor %}
-    </tbody>
-</table>
+    <section class="lab-heading">
+        <div>
+            <div class="lab-eyebrow">SECURITY TRAINING LAB</div>
+            <h2>Учебная лаборатория SOC</h2>
+            <p>Практическое обучение обнаружению и расследованию инцидентов информационной безопасности</p>
+        </div>
+        <span class="lab-badge lab-badge-training">
+            Учебная среда
+        </span>
+    </section>
+
+    <div class="lab-metrics">
+
+        {% for key, label, description, color in [
+            ("", "Учебные инциденты", "За всё время", "teal"),
+            ("new", "Новые", "Ожидают расследования", "blue"),
+            ("in_progress", "В работе", "Проводится расследование", "yellow"),
+            ("closed", "Закрытые", "Расследование завершено", "green")
+        ] %}
+        <a href="{{ status_links[key] }}"
+           class="lab-metric lab-{{ color }}{% if status_filter == key %} lab-selected{% endif %}"
+           {% if status_filter == key %}aria-current="true"{% endif %}>
+            <span>{{ label }}</span>
+            <strong>{{ stats[key or "total"] }}</strong>
+            <small>{{ description }}</small>
+        </a>
+        {% endfor %}
+
+    </div>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading">
+            <h3>Методика учебного расследования</h3>
+            <p>Как проводить практическую работу в учебной SIEM</p>
+        </div>
+
+        <div class="lab-steps">
+            {% for number, title, description in [
+                ("01", "Обнаружение", "Выберите учебное оповещение и изучите условие срабатывания правила."),
+                ("02", "Расследование", "Возьмите инцидент в работу, изучите временные метки и связанные события."),
+                ("03", "ИИ-анализ", "Получите рекомендации языковой модели и проверьте гипотезы по доказательствам."),
+                ("04", "Завершение", "Сформулируйте вывод и закройте инцидент с поясняющей заметкой.")
+            ] %}
+            <article class="lab-step">
+                <span class="lab-step-number">{{ number }}</span>
+                <h4>{{ title }}</h4>
+                <p>{{ description }}</p>
+            </article>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading lab-section-row">
+            <div>
+                <h3>Каталог учебных сценариев</h3>
+                <p>Условия обнаружения и зарегистрированные учебные оповещения</p>
+            </div>
+            <a class="lab-button lab-secondary" href="/ui/rules">
+                Все правила обнаружения
+            </a>
+        </div>
+
+        <div class="lab-notice">
+            <strong>Принцип работы лаборатории</strong>
+            <p>
+                Здесь представлены известное учебное правило SSH
+                и правила, по которым зарегистрированы учебные
+                оповещения. Наличие оповещения не является
+                доказательством полной проверки правила.
+                Реальные журналы исследуются в разделах
+                «События» и «Оповещения».
+            </p>
+        </div>
+
+        {% if scenarios %}
+        <div class="lab-scenarios">
+            {% for scenario in scenarios %}
+            <article class="lab-scenario">
+                <div class="lab-section-row">
+                    <span class="lab-eyebrow">TRAINING SCENARIO</span>
+                    {% if scenario.severity %}
+                    <span class="lab-badge lab-priority-{{ scenario.severity }}">
+                        {{ scenario.severity | upper }}
+                    </span>
+                    {% endif %}
+                </div>
+
+                <h4>{{ scenario.title }}</h4>
+                <code class="lab-rule-id">{{ scenario.id }}</code>
+
+                {% if scenario.source %}
+                <div class="lab-source">{{ scenario.source }}</div>
+                {% endif %}
+
+                <div class="lab-condition">
+                    <span>Условие обнаружения</span>
+                    <p>{{ scenario.description or "Описание отсутствует в каталоге правил." }}</p>
+                </div>
+
+                <div class="lab-scenario-count">
+                    <div>
+                        <small>Учебных оповещений</small>
+                        <strong>{{ scenario.count }}</strong>
+                    </div>
+                    {% if scenario.count %}
+                    <span class="lab-badge lab-badge-training">
+                        Есть оповещения
+                    </span>
+                    {% else %}
+                    <span class="lab-badge">
+                        Пока нет оповещений
+                    </span>
+                    {% endif %}
+                </div>
+
+                <a class="lab-button lab-secondary"
+                   href="{{ scenario.url }}">
+                    Открыть учебные оповещения
+                </a>
+            </article>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="lab-empty">Учебные сценарии пока не найдены.</p>
+        {% endif %}
+    </section>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading">
+            <h3>Журнал учебных оповещений</h3>
+            <p>Поиск и выбор инцидентов для практического расследования</p>
+        </div>
+
+        <form class="lab-form" action="/ui/lab" method="get">
+            <div>
+                <label for="lab-q">Поисковый запрос</label>
+                <input id="lab-q" name="q" value="{{ q }}"
+                       maxlength="255" type="search"
+                       placeholder="Правило, SSH, объект обнаружения...">
+            </div>
+
+            <div>
+                <label for="lab-status">Статус</label>
+                <select id="lab-status" name="status">
+                    <option value="">Все статусы</option>
+                    {% for key, label in statuses.items() %}
+                    <option value="{{ key }}"
+                        {% if status_filter == key %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="lab-rule">Учебный сценарий</label>
+                <select id="lab-rule" name="rule">
+                    <option value="">Все сценарии</option>
+                    {% for scenario in scenarios %}
+                    <option value="{{ scenario.id }}"
+                        {% if rule_filter == scenario.id %}selected{% endif %}>
+                        {{ scenario.title }}
+                    </option>
+                    {% endfor %}
+                    {% if rule_filter and rule_filter not in (scenarios | map(attribute="id") | list) %}
+                    <option value="{{ rule_filter }}" selected>
+                        {{ rule_filter }}
+                    </option>
+                    {% endif %}
+                </select>
+            </div>
+
+            <div class="lab-form-actions">
+                <button class="lab-button" type="submit">
+                    Применить
+                </button>
+                <a class="lab-button lab-secondary" href="/ui/lab">
+                    Сбросить
+                </a>
+            </div>
+        </form>
+
+        <div class="lab-results">
+            <h4>Результаты поиска</h4>
+            <p>Показано {{ first_item }}–{{ last_item }} из {{ matched }} оповещений</p>
+        </div>
+
+        {% if alerts %}
+        <div class="alerts-table-scroll">
+            <table class="alerts-table lab-table">
+                <thead>
+                    <tr>
+                        <th scope="col">Создано (UTC)</th>
+                        <th scope="col">Правило обнаружения</th>
+                        <th scope="col">Объект</th>
+                        <th scope="col">Событий</th>
+                        <th scope="col">Статус</th>
+                        <th scope="col">Расследование</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for alert in alerts %}
+                    {% set item = catalog.get(alert.rule_id) %}
+                    <tr>
+                        <td>
+                            {{ alert.created_at.strftime("%d.%m.%Y") }}
+                            <small>{{ alert.created_at.strftime("%H:%M:%S") }}</small>
+                        </td>
+                        <td>
+                            {% if item %}
+                            <strong>{{ item.title }}</strong>
+                            {% endif %}
+                            <a href="/ui/alerts/{{ alert.id }}?from_lab=1">{{ alert.rule_id }}</a>
+                        </td>
+                        <td>{{ alert.subject_key or "—" }}</td>
+                        <td>{{ alert.event_count }}</td>
+                        <td>
+                            <span class="lab-badge lab-status-{{ alert.status }}">
+                                {{ statuses.get(alert.status, alert.status) }}
+                            </span>
+                        </td>
+                        <td>
+                            <a class="lab-button lab-secondary"
+                               href="/ui/alerts/{{ alert.id }}?from_lab=1">
+                                Открыть
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <nav class="lab-pagination" aria-label="Страницы учебных оповещений">
+            {% if prev_url %}
+            <a class="lab-button lab-secondary" href="{{ prev_url }}">
+                ← Назад
+            </a>
+            {% endif %}
+
+            <span>Страница {{ page }} из {{ page_count }}</span>
+
+            {% if next_url %}
+            <a class="lab-button lab-secondary" href="{{ next_url }}">
+                Далее →
+            </a>
+            {% endif %}
+        </nav>
+
+        {% else %}
+        <div class="lab-empty">
+            <h4>Учебных оповещений не найдено</h4>
+            <p>Измените параметры поиска или дождитесь регистрации учебного оповещения.</p>
+        </div>
+        {% endif %}
+    </section>
+
 </div>
-{% else %}
-<p class="alert-status-empty">Учебных оповещений пока нет</p>
-{% endif %}
 {% endblock %}
