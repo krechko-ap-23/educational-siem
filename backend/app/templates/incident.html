@@ -260,46 +260,86 @@
 
     </section>
 
-<section class="ai-panel"
+<section class="ai-panel ai-workspace"
          id="ai-analysis"
          data-alert-id="{{ alert.id }}"
          data-csrf-token="{{ ai_csrf_token }}">
 
-    <div class="ai-eyebrow">
-        AI ASSISTED INCIDENT ANALYSIS
+    <div class="ai-header">
+        <div>
+            <div class="ai-eyebrow">
+                AI ASSISTED INCIDENT ANALYSIS
+            </div>
+
+            <h2>Интеллектуальный анализ инцидента</h2>
+
+            <p class="ai-description">
+                Анализ связанных событий, формирование гипотез
+                и рекомендаций для аналитика SOC.
+            </p>
+        </div>
+
+        <div class="ai-model-info">
+            <span>Настроенная модель</span>
+            <strong>{{ ai_model }}</strong>
+            <small>Ollama · локальная обработка</small>
+        </div>
     </div>
 
-    <h2>Интеллектуальный анализ инцидента</h2>
+    <div class="ai-capabilities">
 
-    <p class="ai-description">
-        Локальная языковая модель формирует гипотезы
-        и рекомендации на основе связанных событий.
-        Подтверждённые сведения извлекаются из базы данных.
-    </p>
+        <article>
+            <span class="ai-capability-number">01</span>
+            <strong>Фактические сведения</strong>
+            <small>Данные из записей SIEM</small>
+        </article>
 
-    <div class="ai-model-label">
-        Qwen2.5 3B · Ollama · Local inference
+        <article>
+            <span class="ai-capability-number">02</span>
+            <strong>Гипотезы модели</strong>
+            <small>Возможное объяснение активности</small>
+        </article>
+
+        <article>
+            <span class="ai-capability-number">03</span>
+            <strong>Рекомендации</strong>
+            <small>Действия для расследования</small>
+        </article>
+
+        <article>
+            <span class="ai-capability-number">04</span>
+            <strong>Проверка результата</strong>
+            <small>Валидация и ограничения</small>
+        </article>
+
     </div>
 
-    <button type="button" id="ai-explain-btn"
-            class="ai-button">
-        Объяснить с помощью ИИ
-    </button>
+    <div class="ai-control-row">
 
-    <p id="ai-status" role="status" aria-live="polite">
-        Анализ ещё не выполнялся.
-    </p>
+        <button type="button"
+                id="ai-explain-btn"
+                class="ai-button"
+                aria-controls="ai-result">
+            Провести ИИ-анализ
+        </button>
+
+        <p id="ai-status" role="status" aria-live="polite">
+            Анализ ещё не выполнялся.
+        </p>
+
+    </div>
 
     <div id="ai-result" hidden></div>
 
     <p class="ai-disclaimer">
-        Результат носит рекомендательный характер.
-        Гипотезы модели требуют проверки аналитиком.
+        ИИ помогает аналитику, но не заменяет проверку
+        доказательств. Структурная валидация не гарантирует
+        смысловую достоверность гипотез модели.
     </p>
 
 </section>
 
-<script src="/ui/static/js/ai.js?v=2" defer></script>
+<script src="/ui/static/js/ai.js?v=3" defer></script>
 
 <section class="dash-panel">
 

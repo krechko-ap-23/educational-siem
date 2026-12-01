@@ -1,5 +1,6 @@
 from threading import Lock
 from fastapi.responses import JSONResponse
+from app.ai.config import OLLAMA_MODEL
 from app.ai.service import explain_alert
 from app.ai.context import ContextError
 from app.database import SessionLocal
@@ -1387,6 +1388,7 @@ def incident_page(
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),
+            "ai_model": OLLAMA_MODEL,
             "ai_csrf_token": ai_csrf_token(token),
             "status_history": db.scalars(
                 select(AlertStatusHistory)

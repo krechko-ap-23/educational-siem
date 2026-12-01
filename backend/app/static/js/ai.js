@@ -167,19 +167,19 @@
             }
 
             renderList(
-                section("Рекомендации модели"),
+                section("Рекомендации модели", "ai-recommendations"),
                 interpretation.recommendations
             );
 
             renderList(
-                section("Ограничения анализа"),
+                section("Ограничения анализа", "ai-limitations"),
                 interpretation.limitations
             );
         }
 
         if (data.validation?.errors?.length) {
             renderList(
-                section("Ошибки валидации", "ai-warning"),
+                section("Ошибки валидации", "ai-validation ai-warning"),
                 data.validation.errors
             );
         }
@@ -285,12 +285,13 @@
 
     button.addEventListener("click", async () => {
         button.disabled = true;
+        button.setAttribute("aria-busy", "true");
         button.textContent = "Выполняется анализ…";
 
         result.hidden = true;
         result.replaceChildren();
 
-        status.className = "";
+        status.className = "ai-pending";
         status.textContent =
             "Извлекаем доказательства и обращаемся к локальной модели…";
 
@@ -315,6 +316,7 @@
                     401: "Сессия истекла. Войдите повторно.",
                     403: "Запрос отклонён системой защиты.",
                     404: "Инцидент не найден.",
+                    422: "Не удалось сформировать контекст анализа.",
                     429: "Модель занята. Попробуйте позже.",
                     503: "Сервис временно недоступен."
                 };
@@ -354,6 +356,7 @@
             status.className = "ai-warning";
         } finally {
             button.disabled = false;
+            button.removeAttribute("aria-busy");
             button.textContent = "Повторить анализ";
         }
     });
