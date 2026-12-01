@@ -1,0 +1,10 @@
+{
+    "ingest_url": "https://siem.example.test:9443/ingest/events",
+    "channels": [
+        "Security",
+        "System",
+        "Application",
+        "OpenSSH/Operational",
+        "Microsoft-Windows-PowerShell/Operational"
+    ]
+}

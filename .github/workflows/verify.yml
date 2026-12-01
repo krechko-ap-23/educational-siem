@@ -216,3 +216,18 @@ jobs:
       - name: Stop verification containers
         if: always()
         run: docker compose down
+
+  verify-windows-collector:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Test Windows collector configuration
+        shell: powershell
+        run: .\collectors\windows\tests\test_config.ps1
+
+      - name: Test Windows collector installation
+        shell: powershell
+        run: .\collectors\windows\tests\test_install.ps1
