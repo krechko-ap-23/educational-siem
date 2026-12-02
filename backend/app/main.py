@@ -1,5 +1,7 @@
 import os
 
+from app.version import APP_VERSION
+
 import psycopg
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -13,7 +15,7 @@ from app.ui import router as ui_router
 
 app = FastAPI(
     title="Educational SIEM API",
-    version="0.2.0",
+    version=APP_VERSION,
 )
 
 app.include_router(router)
@@ -44,7 +46,7 @@ async def database_error_handler(
 def root():
     return {
         "application": "Educational SIEM",
-        "version": "0.2.0",
+        "version": APP_VERSION,
         "status": "running",
     }
 

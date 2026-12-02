@@ -5,6 +5,10 @@ from app.models import AuditLog
 
 
 AUDIT_ACTIONS = {
+    "settings.monitoring": (
+        "settings",
+        {"previous_minutes", "new_minutes"},
+    ),
     "server.register": ("server", set()),
     "agent.register": ("agent", {"server_id"}),
     "agent.state": (

@@ -37,6 +37,20 @@ from app.database import get_db
 from app.audit import AUDIT_ACTIONS, append_audit, write_audit
 from app.models import AuditLog
 from app.dashboard import build_dashboard
+from app.system_settings import (
+    get_agent_recent_minutes,
+    set_agent_recent_minutes,
+)
+from app.system_health import (
+    read_system_health,
+    probe_ollama,
+)
+from app.version import APP_VERSION
+from app.ai.config import (
+    OLLAMA_TIMEOUT,
+    OLLAMA_CONTEXT,
+    OLLAMA_MAX_TOKENS,
+)
 from pydantic import ValidationError
 from app.schemas import ServerCreate, AgentCreate
 from app.routes import commit as commit_source_db
@@ -1181,7 +1195,11 @@ def sources_page(
 
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=24)
-    recent_since = now - timedelta(minutes=5)
+    recent_minutes = get_agent_recent_minutes(db)
+
+    recent_since = now - timedelta(
+        minutes=recent_minutes
+    )
 
     event_stats = (
         select(
@@ -1306,6 +1324,7 @@ def sources_page(
             "active_page": "sources",
             "sources": filtered,
             "source_stats": stats,
+            "recent_minutes": recent_minutes,
             "search_filter": search,
             "state_filter": state,
             "updated_at": now.isoformat(),
@@ -1737,6 +1756,7 @@ def incident_explain(alert_id: UUID, request: Request):
 AUDIT_PAGE_SIZE = 25
 
 AUDIT_LABELS = {
+    "settings.monitoring": "Изменение настроек мониторинга",
     "server.register": "Регистрация сервера",
     "agent.register": "Регистрация агента",
     "agent.state": "Изменение состояния агента",
@@ -2503,4 +2523,90 @@ async def source_token_submit(
             "Cache-Control": "no-store, private",
             "Referrer-Policy": "no-referrer",
         },
+    )
+
+
+@router.get("/settings")
+def system_settings_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    probe: Literal["", "1"] = "",
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    health = read_system_health(db)
+
+    ai_status = (
+        probe_ollama()
+        if probe == "1"
+        else {"state": "not_checked"}
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="settings.html",
+        context={
+            "active_page": "settings",
+            "app_version": APP_VERSION,
+            "health": health,
+            "ai_status": ai_status,
+            "ai_model": OLLAMA_MODEL,
+            "ai_context": OLLAMA_CONTEXT,
+            "ai_max_tokens": OLLAMA_MAX_TOKENS,
+            "ai_timeout": OLLAMA_TIMEOUT,
+            "admin_auth_configured": (
+                len(os.getenv("SIEM_ADMIN_TOKEN", "")) >= 32
+            ),
+            "csrf_token": source_form_csrf(
+                token, "system-monitoring"
+            ),
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def save_monitoring_settings(db, minutes):
+    set_agent_recent_minutes(db, minutes)
+    commit_source_db(db)
+
+
+@router.post("/settings/monitoring")
+async def monitoring_settings_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    _, fields = await read_source_form(
+        request,
+        "system-monitoring",
+        {"minutes"},
+    )
+
+    value = fields["minutes"]
+
+    if (
+        not value.isascii()
+        or not value.isdigit()
+        or len(value) > 2
+        or not 1 <= int(value) <= 60
+    ):
+        raise HTTPException(
+            422,
+            "Интервал должен составлять от 1 до 60 минут",
+        )
+
+    await run_in_threadpool(
+        save_monitoring_settings,
+        db,
+        int(value),
+    )
+
+    return RedirectResponse(
+        "/ui/settings",
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
     )

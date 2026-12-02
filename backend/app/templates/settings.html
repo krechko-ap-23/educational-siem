@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+
+{% block title %}Настройки{% endblock %}
+{% block page_title %}Настройки системы{% endblock %}
+
+{% block content %}
+<div class="agent-management settings-console">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">SYSTEM CONFIGURATION</div>
+            <h2>Настройки SIEM</h2>
+            <p>Управление мониторингом и диагностика платформы.</p>
+        </div>
+
+        <a class="explorer-secondary" href="/ui/settings">
+            Обновить
+        </a>
+    </section>
+
+    <section class="alert-summary-grid">
+
+        <div class="alert-summary-card green">
+            <span>Веб-интерфейс и API</span>
+            <strong>OK</strong>
+            <small>API {{ app_version }}</small>
+        </div>
+
+        <div class="alert-summary-card {{ 'green' if health.database_online else 'amber' }}">
+            <span>PostgreSQL</span>
+            <strong>{{ "OK" if health.database_online else "Ошибка" }}</strong>
+            <small>Подключение к базе данных</small>
+        </div>
+
+        <div class="alert-summary-card teal">
+            <span>Интервал связи</span>
+            <strong>
+                {% if health.monitoring_minutes is not none %}
+                {{ health.monitoring_minutes }} мин.
+                {% else %}
+                —
+                {% endif %}
+            </strong>
+            <small>Мониторинг агентов</small>
+        </div>
+
+        <div class="alert-summary-card blue">
+            <span>Ollama</span>
+            <strong>
+                {% if ai_status.state == "installed" %}
+                OK
+                {% elif ai_status.state == "model_missing" %}
+                Модель:
+                —
+                {% elif ai_status.state == "unavailable" %}
+                Offline
+                {% else %}
+                —
+                {% endif %}
+            </strong>
+            <small>Подсистема ИИ</small>
+        </div>
+
+    </section>
+
+    <div class="agent-manage-grid">
+
+        <section class="dash-panel">
+            <h2>Параметры мониторинга</h2>
+            <p>Настройте интервал определения недавней связи
+                зарегистрированных агентов.</p>
+
+            {% if health.monitoring_minutes is not none %}
+
+            <form class="agent-form" method="post"
+                  action="/ui/settings/monitoring">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token }}">
+
+                <label for="recent-minutes">
+                    Интервал недавней связи (мин.)
+                </label>
+
+                <input id="recent-minutes" name="minutes"
+                       type="number" min="1" max="60" step="1"
+                       value="{{ health.monitoring_minutes }}"
+                       required>
+
+                <button class="explorer-primary" type="submit">
+                    Сохранить настройки
+                </button>
+
+            </form>
+
+            <form class="agent-form" method="post"
+                  action="/ui/settings/monitoring">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ csrf_token }}">
+                <input type="hidden" name="minutes" value="5">
+
+                <button class="explorer-secondary" type="submit">
+                    Восстановить 5 минут
+                </button>
+
+            </form>
+
+            <p>Изменения применяются к странице «Источники»
+                и сохраняются в журнале аудита.</p>
+
+            {% else %}
+            <p>Настройки временно недоступны.</p>
+            {% endif %}
+
+        </section>
+
+        <section class="dash-panel">
+            <h2>Состояние системы</h2>
+
+            <dl class="agent-information">
+                <dt>Платформа</dt>
+                <dd>Educational SIEM</dd>
+
+                <dt>Версия API</dt>
+                <dd>{{ app_version }}</dd>
+
+                <dt>PostgreSQL</dt>
+                <dd>{{ health.database_version or "Недоступно" }}</dd>
+
+                <dt>Миграция БД</dt>
+                <dd>{{ health.revision or "Не определена" }}</dd>
+
+                <dt>Последняя проверка</dt>
+                <dd>{{ checked_at[:19].replace("T", " ") }} UTC</dd>
+            </dl>
+        </section>
+
+        <section class="dash-panel">
+            <h2>Искусственный интеллект</h2>
+
+            <dl class="agent-information">
+                <dt>Настроенная модель</dt>
+                <dd>{{ ai_model }}</dd>
+
+                <dt>Контекст</dt>
+                <dd>{{ ai_context }} токенов</dd>
+
+                <dt>Лимит ответа</dt>
+                <dd>{{ ai_max_tokens }} токенов</dd>
+
+                <dt>Тайм-аут генерации</dt>
+                <dd>{{ ai_timeout }} сек.</dd>
+            </dl>
+
+            {% if ai_status.state == "installed" %}
+            <p>Сервис доступен, настроенная модель присутствует.</p>
+            {% elif ai_status.state == "model_missing" %}
+            <p>Сервис доступен, но настроенная модель не найдена.</p>
+            {% elif ai_status.state == "unavailable" %}
+            <p>Не удалось получить сведения от Ollama.</p>
+            {% else %}
+            <p>Доступность сервиса ещё не проверена.</p>
+            {% endif %}
+
+            <a class="explorer-primary"
+               href="/ui/settings?probe=1">
+                Проверить подключение Ollama
+            </a>
+
+            <p>Проверка не запускает генерацию ответа модели.</p>
+        </section>
+
+        <section class="dash-panel">
+            <h2>Безопасность платформы</h2>
+
+            <dl class="agent-information">
+                <dt>HTTPS</dt>
+                <dd>HTTPS-адрес настроен</dd>
+
+                <dt>Вход оператора</dt>
+                <dd>Настроен</dd>
+
+                <dt>Авторизация API</dt>
+                <dd>
+                    {{ "Настроена" if admin_auth_configured else "Не настроена" }}
+                </dd>
+
+                <dt>Авторизация агентов</dt>
+                <dd>Индивидуальные токены</dd>
+
+                <dt>Журнал аудита</dt>
+                <dd>
+                    <a href="/ui/audit">
+                        Просмотреть действия
+                    </a>
+                </dd>
+            </dl>
+
+            <div class="source-monitoring-note">
+                <strong>Защищённая конфигурация</strong>
+                <p>Пароли, токены и реквизиты подключения
+                    к базе данных не отображаются.
+                    Проверка HTTPS-сертификата выполняется браузером.</p>
+            </div>
+
+        </section>
+    </div>
+
+</div>
+{% endblock %}

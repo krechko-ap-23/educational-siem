@@ -73,7 +73,7 @@
         <div class="alert-summary-card green">
             <span>Недавняя связь</span>
             <strong>{{ source_stats.recent }}</strong>
-            <small>За последние 5 минут</small>
+            <small>За последние {{ recent_minutes }} мин.</small>
         </div>
 
         <div class="alert-summary-card amber">
@@ -353,7 +353,7 @@
 
         <p>
             Недавняя связь означает, что включённый агент
-            отметился в течение последних пяти минут.
+            отметился в пределах интервала {{ recent_minutes }} мин.
             Отсутствие такой отметки не является
             доказательством отказа сборщика.
         </p>

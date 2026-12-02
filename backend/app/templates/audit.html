@@ -107,6 +107,8 @@
         </div>
 
         {% set detail_labels = {
+            "previous_minutes": "Предыдущий интервал (мин.)",
+            "new_minutes": "Новый интервал (мин.)",
             "previous_threshold": "Предыдущий порог",
             "new_threshold": "Новый порог",
             "previous_window_seconds": "Предыдущее окно (сек.)",
@@ -178,6 +180,8 @@
                                 {% elif item.target_type == "server" %}
                                 <a href="/ui/sources/manage?server_id={{ item.target_id }}">Сервер</a>
                                 <small>{{ item.target_id }}</small>
+                                {% elif item.target_type == "settings" %}
+                                <a href="/ui/settings">Настройки</a>
                                 {% elif item.target_type == "lab_run" %}
                                 <a href="/ui/lab/runs/{{ item.target_id }}">Эксперимент</a>
                                 {% else %}

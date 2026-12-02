@@ -281,3 +281,35 @@ class RuleSetting(Base):
         DateTime(timezone=True),
         server_default=func.clock_timestamp(),
     )
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    __table_args__ = (
+        CheckConstraint(
+            "id = 1",
+            name="ck_system_settings_singleton",
+        ),
+        CheckConstraint(
+            "agent_recent_minutes BETWEEN 1 AND 60",
+            name="ck_system_settings_recent_minutes",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        autoincrement=False,
+    )
+
+    agent_recent_minutes: Mapped[int] = mapped_column(
+        default=5,
+        server_default=text("5"),
+    )
+
+    updated_by: Mapped[str] = mapped_column(String(100))
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+    )
