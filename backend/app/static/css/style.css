@@ -3893,3 +3893,66 @@ body.login-screen {
     flex-wrap: wrap;
     gap: 12px;
 }
+
+/* Automatic refresh */
+
+.auto-refresh {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 20px;
+    padding: 16px 20px;
+    border: 1px solid #293e53;
+    border-radius: 12px;
+    background: #152131;
+}
+
+.auto-refresh[hidden] {
+    display: none;
+}
+
+.auto-refresh strong,
+.auto-refresh small {
+    display: block;
+}
+
+.auto-refresh strong {
+    color: #2dd4bf;
+}
+
+.auto-refresh small {
+    margin-top: 5px;
+    color: #94afc9;
+}
+
+.auto-refresh-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.auto-refresh-controls select {
+    background: #0e1624;
+    color: #e2e8f0;
+    border: 1px solid #30475d;
+    border-radius: 7px;
+    padding: 10px 12px;
+}
+
+.auto-refresh-controls button:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 760px) {
+    .auto-refresh-controls {
+        width: 100%;
+    }
+
+    .auto-refresh-controls select {
+        flex: 1;
+    }
+}

@@ -4,6 +4,10 @@
 {% block page_title %}Источники{% endblock %}
 
 {% block content %}
+{% set refresh_key = "sources" %}
+{% set refresh_default = 0 %}
+{% include "auto_refresh.html" %}
+
 
 {% set connection_labels = {
     "recent": "Недавняя связь",

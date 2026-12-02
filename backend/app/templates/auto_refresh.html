@@ -1,0 +1,31 @@
+<section class="auto-refresh"
+         data-auto-refresh="{{ refresh_key }}"
+         data-refresh-default="{{ refresh_default }}"
+         hidden>
+
+    <div>
+        <strong>Автообновление</strong>
+        <small data-refresh-status></small>
+    </div>
+
+    <div class="auto-refresh-controls">
+        <label for="auto-refresh-interval">Интервал</label>
+
+        <select id="auto-refresh-interval" data-refresh-interval>
+            <option value="0">Отключено</option>
+            <option value="15">15 секунд</option>
+            <option value="30">30 секунд</option>
+            <option value="60">1 минута</option>
+            <option value="180">3 минуты</option>
+        </select>
+
+        <button type="button"
+                class="explorer-secondary"
+                data-refresh-now>
+            Обновить сейчас
+        </button>
+    </div>
+
+</section>
+
+<script defer src="/ui/static/js/auto_refresh.js?v=2"></script>

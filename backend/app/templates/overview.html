@@ -60,6 +60,10 @@
 {% endmacro %}
 
 {% block content %}
+{% set refresh_key = "overview" %}
+{% set refresh_default = 30 %}
+{% include "auto_refresh.html" %}
+
 
 <div class="dashboard">
 

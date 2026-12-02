@@ -3,6 +3,10 @@
 {% block page_title %}Журнал событий{% endblock %}
 
 {% block content %}
+{% set refresh_key = "events" %}
+{% set refresh_default = 0 %}
+{% include "auto_refresh.html" %}
+
 
 <div class="event-explorer">
 

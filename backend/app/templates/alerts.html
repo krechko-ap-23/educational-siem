@@ -4,6 +4,10 @@
 {% block page_title %}Оповещения{% endblock %}
 
 {% block content %}
+{% set refresh_key = "alerts" %}
+{% set refresh_default = 0 %}
+{% include "auto_refresh.html" %}
+
 
 <div class="alert-console">
 
