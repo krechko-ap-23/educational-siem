@@ -1,5 +1,11 @@
 from dataclasses import dataclass
 
+from app.mitre_catalog import (
+    get_attack_mappings,
+    get_unmapped_reason,
+)
+
+
 
 @dataclass(frozen=True)
 class Rule:
@@ -12,6 +18,14 @@ class Rule:
     event_id: int | None = None
     event_type: str | None = None
     group_sid: str | None = None
+
+    @property
+    def attack_mappings(self):
+        return get_attack_mappings(self.id)
+
+    @property
+    def attack_unmapped_reason(self):
+        return get_unmapped_reason(self.id)
 
 
 EXISTING_RULES = (

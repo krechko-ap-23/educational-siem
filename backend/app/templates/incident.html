@@ -191,6 +191,10 @@
                 <strong>{{ detection_rule.id }}</strong>
             </div>
 
+            {% set attack_rule = detection_rule %}
+            {% include "mitre_rule.html" %}
+
+
             <div class="detail-field">
                 <span>Метод обнаружения</span>
                 <strong>{{ detection_rule.method }}</strong>

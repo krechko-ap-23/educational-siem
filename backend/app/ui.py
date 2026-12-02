@@ -46,6 +46,15 @@ from app.system_health import (
     probe_ollama,
 )
 from app.version import APP_VERSION
+from app.mitre_catalog import (
+    ATTACK_VERSION,
+    ATTACK_REVIEW_DATE,
+    ATTACK_VERSION_SOURCE,
+    TACTICS,
+    TECHNIQUES,
+    build_attack_coverage,
+)
+
 from app.ai.config import (
     OLLAMA_TIMEOUT,
     OLLAMA_CONTEXT,
@@ -2608,5 +2617,121 @@ async def monitoring_settings_submit(
     return RedirectResponse(
         "/ui/settings",
         status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/mitre")
+def mitre_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=255)] = "",
+    tactic: Annotated[str, Query(max_length=16)] = "",
+    technique: Annotated[str, Query(max_length=16)] = "",
+    state: Literal[
+        "", "active", "disabled", "training", "unmapped"
+    ] = "",
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    if tactic and tactic not in TACTICS:
+        raise HTTPException(422, "Неизвестная тактика")
+
+    if technique and technique not in TECHNIQUES:
+        raise HTTPException(422, "Неизвестная техника")
+
+    coverage = build_attack_coverage(
+        ALL_RULES,
+        get_rule_states(db),
+    )
+
+    search = q.strip()
+    term = search.casefold()
+
+    filtered = []
+
+    for row in coverage["rows"]:
+        rule = row["rule"]
+
+        if state == "active" and (
+            not row["enabled"]
+            or row["training"]
+            or not row["mappings"]
+        ):
+            continue
+
+        if state == "disabled" and row["enabled"]:
+            continue
+
+        if state == "training" and not row["training"]:
+            continue
+
+        if state == "unmapped" and row["mappings"]:
+            continue
+
+        mappings = [
+            item for item in row["mappings"]
+            if (
+                not tactic or item.tactic_id == tactic
+            ) and (
+                not technique
+                or item.technique_id == technique
+            )
+        ]
+
+        if (tactic or technique) and not mappings:
+            continue
+
+        searchable = [
+            rule.id,
+            rule.title,
+            rule.source,
+            rule.description,
+        ]
+
+        for item in mappings:
+            searchable.extend([
+                item.technique_id,
+                item.technique_name,
+                item.tactic_id,
+                item.tactic_name,
+                item.tactic_title,
+                item.note,
+            ])
+
+        if term and not any(
+            term in value.casefold()
+            for value in searchable
+        ):
+            continue
+
+        filtered.append({
+            **row,
+            "mappings": mappings,
+        })
+
+    return templates.TemplateResponse(
+        request=request,
+        name="mitre.html",
+        context={
+            "active_page": "mitre",
+            "coverage": coverage,
+            "attack_version": ATTACK_VERSION,
+            "review_date": ATTACK_REVIEW_DATE,
+            "version_url": ATTACK_VERSION_SOURCE,
+            "tactic_options": TACTICS,
+            "technique_options": dict(
+                sorted(TECHNIQUES.items())
+            ),
+            "rows": filtered,
+            "search_filter": search,
+            "tactic_filter": tactic,
+            "technique_filter": technique,
+            "state_filter": state,
+        },
         headers={"Cache-Control": "no-store"},
     )

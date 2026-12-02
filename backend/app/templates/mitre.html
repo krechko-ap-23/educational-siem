@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+
+{% block title %}MITRE ATT&CK{% endblock %}
+{% block page_title %}MITRE ATT&CK{% endblock %}
+
+{% block content %}
+<div class="agent-management mitre-console">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">THREAT COVERAGE</div>
+            <h2>MITRE ATT&CK Enterprise</h2>
+            <p>Сопоставление правил обнаружения с тактиками
+                и техниками действий нарушителей.</p>
+        </div>
+
+        <a class="explorer-secondary"
+           href="{{ version_url }}"
+           target="_blank" rel="noopener noreferrer">
+            ATT&CK v{{ attack_version }}
+        </a>
+    </section>
+
+    <section class="alert-summary-grid">
+
+        <div class="alert-summary-card teal">
+            <span>Правила с сопоставлениями</span>
+            <strong>{{ coverage.mapped_rules }}/{{ coverage.total_rules }}</strong>
+            <small>Без сопоставления: {{ coverage.unmapped_rules }}</small>
+        </div>
+
+        <div class="alert-summary-card blue">
+            <span>Техники и подтехники</span>
+            <strong>{{ coverage.technique_count }}</strong>
+            <small>Уникальные идентификаторы</small>
+        </div>
+
+        <div class="alert-summary-card teal">
+            <span>Тактики с сопоставлениями</span>
+            <strong>{{ coverage.tactic_count }}/{{ coverage.total_tactics }}</strong>
+            <small>Enterprise ATT&CK</small>
+        </div>
+
+        <div class="alert-summary-card green">
+            <span>Включённые рабочие правила</span>
+            <strong>{{ coverage.active_real_rules }}</strong>
+            <small>С сопоставлением, без учебных</small>
+        </div>
+
+    </section>
+
+    <div class="source-monitoring-note">
+        <strong>Интерпретация результатов</strong>
+        <p>Сопоставление показывает связь наблюдаемого поведения
+            с техникой ATT&CK, но не доказывает факт атаки
+            и не гарантирует обнаружение всех вариантов техники.
+            Контекстные индикаторы требуют дополнительной проверки.</p>
+        <p>Версия каталога: {{ attack_version }}.
+            Дата проверки: {{ review_date }}.</p>
+    </div>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Матрица тактик</h2>
+                <p>Выберите тактику для просмотра связанных правил.</p>
+            </div>
+        </div>
+
+        <div class="mitre-matrix">
+
+            {% for tactic in coverage.tactics %}
+
+            <a href="/ui/mitre?tactic={{ tactic.id }}"
+               class="mitre-tactic
+                      {{ 'has-mapping' if tactic.rule_count else 'no-mapping' }}
+                      {{ 'is-selected' if tactic.id == tactic_filter else '' }}">
+
+                <small>{{ tactic.id }}</small>
+                <strong>{{ tactic.title }}</strong>
+                <span>{{ tactic.name }}</span>
+
+                <div class="mitre-tactic-count">
+                    {{ tactic.technique_count }}
+                </div>
+
+                <small>Техник и подтехник</small>
+
+                <div class="mitre-tactic-footer">
+                    Правил: {{ tactic.rule_count }}
+                    · Активных: {{ tactic.active_real_count }}
+                </div>
+
+            </a>
+
+            {% endfor %}
+
+        </div>
+
+        <p class="mitre-muted">
+            Одно правило может быть связано с несколькими тактиками.
+            Число активных правил не включает учебное обнаружение.
+        </p>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Фильтры сопоставлений</h2>
+                <p>Уточните правила и соответствующие техники.</p>
+            </div>
+        </div>
+
+        <form class="agent-form" method="get"
+              action="/ui/mitre">
+
+            <label for="mitre-search">Поиск</label>
+            <input id="mitre-search" name="q" type="search"
+                   value="{{ search_filter }}" maxlength="255"
+                   placeholder="T1110, PowerShell, SSH...">
+
+            <div class="mitre-filter-grid">
+
+                <div>
+                    <label for="mitre-tactic">Тактика</label>
+                    <select id="mitre-tactic" name="tactic">
+                        <option value="">Все тактики</option>
+                        {% for id, info in tactic_options.items() %}
+                        <option value="{{ id }}"
+                            {% if id == tactic_filter %}selected{% endif %}>
+                            {{ id }} · {{ info[1] }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label for="mitre-technique">Техника</label>
+                    <select id="mitre-technique" name="technique">
+                        <option value="">Все техники</option>
+                        {% for id, info in technique_options.items() %}
+                        <option value="{{ id }}"
+                            {% if id == technique_filter %}selected{% endif %}>
+                            {{ id }} · {{ info[0] }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label for="mitre-state">Состояние</label>
+                    <select id="mitre-state" name="state">
+                        {% for value, label in [
+                            ("", "Все правила"),
+                            ("active", "Включённые рабочие с сопоставлением"),
+                            ("disabled", "Отключённые"),
+                            ("training", "Учебные"),
+                            ("unmapped", "Без сопоставления")
+                        ] %}
+                        <option value="{{ value }}"
+                            {% if value == state_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="explorer-actions">
+                <button class="explorer-primary" type="submit">
+                    Применить фильтры
+                </button>
+
+                <a class="explorer-secondary" href="/ui/mitre">
+                    Сбросить
+                </a>
+            </div>
+
+        </form>
+
+    </section>
+
+    <section class="dash-panel">
+
+        <div class="dash-panel-heading">
+            <div>
+                <h2>Каталог сопоставлений</h2>
+                <p>Найдено правил: {{ rows | length }}</p>
+            </div>
+        </div>
+
+        {% if rows %}
+
+        <div class="explorer-table-scroll"
+             tabindex="0" role="region"
+             aria-label="Сопоставления MITRE ATT&CK">
+
+            <table class="explorer-table mitre-table">
+                <thead>
+                    <tr>
+                        <th>Правило обнаружения</th>
+                        <th>Состояние</th>
+                        <th>Техника и тактика</th>
+                        <th>Обоснование</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for row in rows %}
+                    <tr>
+                        <td>
+                            <a href="/ui/rules?q={{ row.rule.id | urlencode }}">
+                                <strong>{{ row.rule.title }}</strong>
+                            </a>
+                            <small>{{ row.rule.id }}</small>
+                            <code>{{ row.rule.source }}</code>
+                        </td>
+
+                        <td>
+                            <span class="source-state {{ 'recent' if row.enabled else 'disabled' }}">
+                                {{ "Включено" if row.enabled else "Отключено" }}
+                            </span>
+
+                            {% if row.training %}
+                            <small>Учебное правило</small>
+                            {% else %}
+                            <small>Рабочее правило</small>
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {% for item in row.mappings %}
+                            <div class="mitre-table-entry">
+
+                                <a href="{{ item.technique_url }}"
+                                   target="_blank"
+                                   rel="noopener noreferrer">
+                                    <strong>{{ item.technique_id }}</strong>
+                                </a>
+
+                                <small>{{ item.technique_name }}</small>
+                                <small>{{ item.tactic_id }} · {{ item.tactic_title }}</small>
+
+                            </div>
+                            {% else %}
+                            <span class="mitre-muted">
+                                Без сопоставления
+                            </span>
+                            {% endfor %}
+                        </td>
+
+                        <td>
+                            {% for item in row.mappings %}
+                            <div class="mitre-table-entry">
+
+                                <span class="mitre-tag {{ item.basis }}">
+                                    {{ item.basis_label }}
+                                </span>
+
+                                <p>{{ item.note }}</p>
+                            </div>
+                            {% else %}
+                            {{ row.rule.attack_unmapped_reason }}
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+
+        </div>
+
+        {% else %}
+        <div class="explorer-empty">
+            <h3>Правила не найдены</h3>
+            <p>Измените параметры фильтра.</p>
+        </div>
+        {% endif %}
+
+    </section>
+
+</div>
+{% endblock %}

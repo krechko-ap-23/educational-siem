@@ -1,0 +1,48 @@
+<div class="mitre-inline">
+
+    <div class="dash-eyebrow">MITRE ATT&CK</div>
+
+    {% for item in attack_rule.attack_mappings %}
+
+    <div class="mitre-inline-item">
+
+        <a href="{{ item.technique_url }}"
+           target="_blank" rel="noopener noreferrer">
+
+            <strong>{{ item.technique_id }}</strong>
+            · {{ item.technique_name }}
+
+        </a>
+
+        <small>
+            {{ item.tactic_id }} · {{ item.tactic_title }}
+        </small>
+
+        <span class="mitre-tag {{ item.basis }}">
+            {{ item.basis_label }}
+        </span>
+
+        <p>{{ item.note }}</p>
+
+    </div>
+
+    {% else %}
+
+    <p class="mitre-muted">
+        Без сопоставления: {{ attack_rule.attack_unmapped_reason }}
+    </p>
+
+    {% endfor %}
+
+    {% if attack_rule.attack_mappings %}
+    <small class="mitre-muted">
+        Сопоставление не является подтверждением атаки.
+    </small>
+    {% endif %}
+
+    <a class="mitre-details-link"
+       href="/ui/mitre?q={{ attack_rule.id | urlencode }}">
+        Подробнее в каталоге ATT&CK
+    </a>
+
+</div>

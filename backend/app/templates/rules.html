@@ -258,6 +258,10 @@
                 {{ rule.description }}
             </p>
 
+            {% set attack_rule = rule %}
+            {% include "mitre_rule.html" %}
+
+
             <div class="rule-stat-grid">
 
                 <div class="rule-stat">
