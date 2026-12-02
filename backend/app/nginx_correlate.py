@@ -2,20 +2,24 @@ from ipaddress import ip_address
 
 from sqlalchemy import text
 
+from app.correlation_input import EVENT_INPUT, FIXTURE_INPUT
 from app.database import SessionLocal
 
 
 RULE_ID = "nginx_http_404_burst_v1"
 
-FIND_WINDOWS = text("""
-WITH hits AS (
+def _window_query(input_sql):
+    return text("""
+WITH input_events AS (
+""" + input_sql + """
+),
+hits AS (
     SELECT
         e.id,
-        a.server_id,
+        e.server_id,
         e.occurred_at,
         e.payload->>'src_ip' AS src_ip
-    FROM events e
-    JOIN agents a ON a.id = e.agent_id
+    FROM input_events e
     WHERE e.source = 'nginx.access'
       AND e.payload->>'status_code' = '404'
       AND e.payload->>'synthetic' IS DISTINCT FROM 'true'
@@ -95,6 +99,10 @@ FROM ranked_windows
 WHERE row_num = 1
 ORDER BY window_end, server_id, src_ip
 """)
+
+
+FIND_WINDOWS = _window_query(EVENT_INPUT)
+FIND_FIXTURE_WINDOWS = _window_query(FIXTURE_INPUT)
 
 
 def run_rule():

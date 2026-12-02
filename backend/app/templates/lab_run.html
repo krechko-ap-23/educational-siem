@@ -20,7 +20,7 @@
         {% for label, value, description in [
             ("Тестовые события", run.event_count, "Входной набор"),
             ("Ожидалось", run.expected_windows, "Количество срабатываний"),
-            ("Получено", run.actual_windows, "Найденные окна"),
+            ("Получено", run.actual_windows, "Результаты обнаружения"),
             ("Результат", "PASS" if run.passed else "FAIL", "Сравнение результатов")
         ] %}
         <article class="lab-metric lab-teal">
@@ -62,8 +62,8 @@
                     <tr>
                         <td>{{ loop.index }}</td>
                         <td>{{ event.occurred_at }}</td>
-                        <td>{{ event.payload.src_ip }}</td>
-                        <td>{{ event.payload.event_type }}</td>
+                        <td>{{ event.payload.get("src_ip") or "—" }}</td>
+                        <td>{{ event.payload.get("event_type") or event.payload.get("event_id") or event.payload.get("status_code") or "—" }}</td>
                         <td><code>{{ event.id }}</code></td>
                     </tr>
                     {% endfor %}
@@ -73,12 +73,12 @@
     </section>
 
     <section class="lab-panel">
-        <h3>Найденные окна корреляции</h3>
+        <h3>Результаты обнаружения</h3>
 
         {% for window in run.details.windows %}
         <article class="lab-scenario">
             <h4>Окно №{{ loop.index }}</h4>
-            <p>IP: {{ window.src_ip }}</p>
+            <p>IP: {{ window.src_ip or "—" }}</p>
             <p>Начало: {{ window.window_start }}</p>
             <p>Конец: {{ window.window_end }}</p>
             <p>Связанных событий: {{ window.event_count }}</p>

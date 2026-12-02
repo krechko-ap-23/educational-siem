@@ -4,18 +4,23 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select, text
 
+from app.correlation_input import EVENT_INPUT, FIXTURE_INPUT
 from app.database import SessionLocal
 from app.models import Alert
 
 
 RULE_ID = "ssh_failed_then_success_v1"
 
-FIND_SEQUENCES = text("""
-WITH raw_events AS (
+def _sequence_query(input_sql):
+    return text("""
+WITH input_events AS (
+""" + input_sql + """
+),
+raw_events AS (
     SELECT
         e.id,
         e.agent_id,
-        a.server_id,
+        e.server_id,
         e.source,
         e.occurred_at,
         e.received_at,
@@ -25,8 +30,7 @@ WITH raw_events AS (
         e.payload->>'record_id' AS record_id,
         e.payload->>'log_name' AS log_name,
         e.payload->>'journal_cursor' AS journal_cursor
-    FROM events e
-    JOIN agents a ON a.id = e.agent_id
+    FROM input_events e
     WHERE e.source IN (
         'linux.journald',
         'windows.openssh'
@@ -154,6 +158,10 @@ FROM sequences
 WHERE sequence_rank = 1
 ORDER BY window_end, server_id
 """)
+
+
+FIND_SEQUENCES = _sequence_query(EVENT_INPUT)
+FIND_FIXTURE_SEQUENCES = _sequence_query(FIXTURE_INPUT)
 
 
 def find_sequences(db, since=None, server_id=None):
