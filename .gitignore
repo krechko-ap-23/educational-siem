@@ -37,3 +37,39 @@ certs/
 # Database backups and archives
 *.tar.gz
 *.dump
+
+# Additional Python environments and caches
+venv/
+env/
+*.pyo
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Temporary editor files
+*.tmp
+*.swp
+*~
+
+# Local database and log artifacts
+*.sqlite
+*.sqlite-*
+*.db-*
+*.log.*
+
+# Archives
+*.zip
+*.rar
+*.7z
+*.tar
+*.tgz
+
+# Private keys and local credentials
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+id_ecdsa
+/collectors/windows/config.json
