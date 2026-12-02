@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <title>Отчёт о расследовании — {{ alert.id }}</title>
+    <link rel="stylesheet"
+          href="/ui/static/css/report.css?v=1">
+    <script defer src="/ui/static/js/report.js?v=1"></script>
+</head>
+<body>
+
+{% set statuses = {
+    "new": "Новое",
+    "in_progress": "В работе",
+    "closed": "Закрыто"
+} %}
+
+<main class="report">
+
+    <nav class="print-toolbar">
+        <a href="/ui/alerts/{{ alert.id }}{{ filter_query }}">
+            Вернуться к инциденту
+        </a>
+        <button id="print-report" type="button">
+            Печать / Сохранить PDF
+        </button>
+    </nav>
+
+    <header>
+        <div class="brand">SIEM LAB</div>
+        <p>Educational SIEM Platform</p>
+        <h1>Отчёт о расследовании инцидента</h1>
+        <p>Сформирован: {{ report_created_at }}</p>
+        <p>Оператор: operator</p>
+    </header>
+
+    <section>
+        <h2>1. Общие сведения</h2>
+
+        <dl>
+            <dt>Идентификатор</dt>
+            <dd>{{ alert.id }}</dd>
+
+            <dt>Правило</dt>
+            <dd>{{ detection_rule.title if detection_rule
+                   else alert.rule_id }}</dd>
+
+            <dt>Идентификатор правила</dt>
+            <dd>{{ alert.rule_id }}</dd>
+
+            <dt>Приоритет правила</dt>
+            <dd>{{ detection_rule.severity | upper
+                   if detection_rule else "Не определён" }}</dd>
+
+            <dt>Сервер</dt>
+            <dd>{{ alert_server.hostname if alert_server else "—" }}</dd>
+
+            <dt>Объект</dt>
+            <dd>{{ alert.subject_key }}</dd>
+
+            <dt>IP источника</dt>
+            <dd>{{ alert.src_ip or "Не указан" }}</dd>
+
+            <dt>Создано</dt>
+            <dd>{{ alert.created_at.isoformat() }}</dd>
+
+            <dt>Временное окно</dt>
+            <dd>{{ alert.window_start.isoformat() }} —
+                {{ alert.window_end.isoformat() }}</dd>
+
+            <dt>Статус</dt>
+            <dd>{{ statuses.get(alert.status, alert.status) }}</dd>
+
+            <dt>Тип</dt>
+            <dd>{{ "Учебный" if alert.synthetic else "Из журналов" }}</dd>
+        </dl>
+    </section>
+
+    <section>
+        <h2>2. Оценка риска</h2>
+
+        {% if risk_assessment.known %}
+        <p class="score">
+            {{ risk_assessment.score }}/100 —
+            {{ risk_assessment.label }}
+        </p>
+
+        <dl>
+            <dt>Критичность правила</dt>
+            <dd>{{ risk_assessment.severity_points }}</dd>
+            <dt>Дополнительные события</dt>
+            <dd>{{ risk_assessment.evidence_points }}</dd>
+            <dt>Метод обнаружения</dt>
+            <dd>{{ risk_assessment.method_points }}</dd>
+        </dl>
+        {% else %}
+        <p>Риск не оценён: неизвестное правило.</p>
+        {% endif %}
+
+        <p class="note">
+            Risk Score характеризует приоритет расследования,
+            а не вероятность атаки.
+        </p>
+    </section>
+
+    <section>
+        <h2>3. MITRE ATT&amp;CK</h2>
+
+        {% if detection_rule and detection_rule.attack_mappings %}
+        {% for mapping in detection_rule.attack_mappings %}
+        <article class="mapping">
+            <strong>{{ mapping.technique_id }} —
+                {{ mapping.technique_name }}</strong>
+            <p>{{ mapping.tactic_id }} —
+                {{ mapping.tactic_title }}</p>
+            <p>{{ mapping.basis_label }}: {{ mapping.note }}</p>
+        </article>
+        {% endfor %}
+        {% else %}
+        <p>Сопоставление отсутствует.</p>
+        {% endif %}
+
+        <p class="note">
+            Сопоставление с ATT&amp;CK не подтверждает факт атаки.
+        </p>
+    </section>
+
+    <section>
+        <h2>4. Связанные события</h2>
+        <p>Событий по правилу: {{ alert.event_count }}.</p>
+        <p>Доступно в отчёте: {{ available_evidence }}
+            из {{ evidence_total }} ссылок на события.
+            Включается не более 100 событий.</p>
+
+        {% for item in evidence %}
+        <article class="evidence">
+            <strong>Событие {{ loop.index }}</strong>
+            <p>ID: {{ item.id }}</p>
+            {% if item.event %}
+            <p>{{ item.event.occurred_at.isoformat() }}
+                · {{ item.event.source }}
+                · {{ item.event.severity | upper }}</p>
+            <p>Узел: {{ item.computer or "—" }}.
+                Пользователь: {{ item.username or "—" }}.
+                IP: {{ item.ip_address or "—" }}.</p>
+            <p class="message">{{ item.event.message[:1000] }}</p>
+            {% if item.event.message | length > 1000 %}
+            <p class="note">Сообщение сокращено до 1000 символов.</p>
+            {% endif %}
+            {% else %}
+            <p>Событие недоступно.</p>
+            {% endif %}
+        </article>
+        {% else %}
+        <p>Связанные события отсутствуют.</p>
+        {% endfor %}
+    </section>
+
+    <section>
+        <h2>5. История расследования</h2>
+        {% for item in status_history | reverse %}
+        <article class="history">
+            <p>{{ item.changed_at.isoformat() }} · {{ item.actor }}</p>
+            <strong>{{ statuses.get(item.previous_status) }} →
+                {{ statuses.get(item.new_status) }}</strong>
+            {% if item.closure_note %}
+            <p>Заметка: {{ item.closure_note }}</p>
+            {% endif %}
+        </article>
+        {% else %}
+        <p>Статус ещё не изменялся.</p>
+        {% endfor %}
+    </section>
+
+    <footer>
+        Сформировано учебной SIEM-платформой.
+        Отчёт отражает состояние данных на момент формирования.
+        Исходный JSON событий не включён.
+    </footer>
+
+</main>
+</body>
+</html>

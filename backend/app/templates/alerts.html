@@ -245,6 +245,11 @@
                 {% endif %}
             </div>
 
+            <a class="explorer-secondary"
+               href="/ui/alerts{{ filter_query }}{{ '&' if filter_query else '?' }}export=csv">
+                Скачать CSV
+            </a>
+
             <span class="explorer-sort">
                 {{ "По убыванию риска" if sort_filter == "risk"
                     else "Сначала новые" }}

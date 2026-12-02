@@ -5,6 +5,9 @@ from app.models import AuditLog
 
 
 AUDIT_ACTIONS = {
+    "report.alerts": (None, {"row_count", "report_format"}),
+    "report.lab": (None, {"row_count", "report_format"}),
+    "report.incident": ("alert", {"report_format"}),
     "settings.monitoring": (
         "settings",
         {"previous_minutes", "new_minutes"},

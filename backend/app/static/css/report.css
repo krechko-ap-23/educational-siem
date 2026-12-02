@@ -1,0 +1,163 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #e8edf2;
+    color: #172b3b;
+    font: 14px/1.6 Arial, sans-serif;
+    overflow-wrap: anywhere;
+}
+
+.report {
+    max-width: 930px;
+    margin: 28px auto;
+    padding: 38px;
+    background: #fff;
+    box-shadow: 0 3px 20px #0001;
+}
+
+.print-toolbar {
+    display: flex;
+    gap: 15px;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: 24px;
+}
+
+.print-toolbar a {
+    color: #17637a;
+}
+
+.print-toolbar button {
+    border: 0;
+    padding: 12px 20px;
+    border-radius: 6px;
+    background: #087c80;
+    color: #fff;
+    cursor: pointer;
+}
+
+.brand {
+    font-size: 19px;
+    font-weight: bold;
+    letter-spacing: 3px;
+    color: #087c80;
+}
+
+header {
+    border-bottom: 3px solid #087c80;
+    padding-bottom: 20px;
+}
+
+h1 {
+    font-size: 27px;
+    line-height: 1.25;
+}
+
+h2 {
+    font-size: 19px;
+    color: #234e61;
+    padding-bottom: 7px;
+    border-bottom: 1px solid #ccd5dc;
+}
+
+section {
+    margin-top: 25px;
+}
+
+dl {
+    display: grid;
+    grid-template-columns: 35% 65%;
+    margin: 0;
+}
+
+dt, dd {
+    margin: 0;
+    padding: 7px;
+    border-bottom: 1px solid #dfe5e9;
+}
+
+dt {
+    background: #f0f5f7;
+    font-weight: bold;
+}
+
+.score {
+    font-size: 26px;
+    font-weight: bold;
+    color: #087c80;
+}
+
+.note, footer {
+    color: #546776;
+    font-size: 12px;
+}
+
+.evidence, .mapping, .history {
+    padding: 12px;
+    margin: 10px 0;
+    border: 1px solid #d7e0e6;
+    border-left: 3px solid #789ba8;
+}
+
+.message {
+    white-space: pre-wrap;
+}
+
+footer {
+    margin-top: 25px;
+    border-top: 1px solid #ccd5dc;
+    padding-top: 15px;
+}
+
+@page {
+    size: A4;
+    margin: 15mm;
+}
+
+@media print {
+    body {
+        background: #fff;
+        font-size: 11pt;
+    }
+
+    .report {
+        margin: 0;
+        padding: 0;
+        max-width: none;
+        box-shadow: none;
+    }
+
+    .print-toolbar {
+        display: none;
+    }
+
+    h1, h2 {
+        break-after: avoid;
+    }
+
+    .evidence, .mapping, .history {
+        break-inside: avoid;
+    }
+
+    dt, dd {
+        break-inside: avoid;
+    }
+}
+
+@media screen and (max-width: 600px) {
+    .report {
+        margin: 0;
+        padding: 18px;
+    }
+
+    .print-toolbar {
+        flex-wrap: wrap;
+    }
+
+    dl {
+        grid-template-columns: 1fr;
+    }
+}

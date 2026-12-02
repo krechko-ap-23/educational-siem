@@ -46,6 +46,11 @@
             </div>
 
             <div class="investigation-badges">
+                <a class="explorer-secondary"
+                   href="/ui/alerts/{{ alert.id }}{{ filter_query }}{{ '&' if filter_query else '?' }}view=print"
+                   target="_blank" rel="noopener">
+                    Отчёт / PDF
+                </a>
 
                 {% if detection_rule %}
                 <span class="alert-priority {{ detection_rule.severity }}">

@@ -3886,3 +3886,10 @@ body.login-screen {
         grid-template-columns: 1fr;
     }
 }
+
+.report-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}

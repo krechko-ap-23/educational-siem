@@ -6,6 +6,8 @@ from app.ai.context import ContextError
 from app.database import SessionLocal
 from app.rule_catalog import ALL_RULES, RULES_BY_ID
 from app.risk_score import alert_risk, risk_score_expression
+from app.audit import write_audit as audit_report
+from app.reports import MAX_REPORT_ROWS, alerts_csv, lab_runs_csv, csv_download
 from app.rule_settings import (
     DEFAULT_RULE_PARAMETERS,
     get_rule_states,
@@ -250,6 +252,7 @@ def alerts_page(
     period: AlertPeriodFilter = "",
     risk: Literal["", "low", "medium", "high", "critical", "unknown"] = "",
     sort: Literal["newest", "risk"] = "newest",
+    export: Literal["", "csv"] = "",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
@@ -356,6 +359,33 @@ def alerts_page(
             risk,
             sort,
         )
+
+    if export == "csv":
+        statement = (
+            select(Alert, Server.hostname)
+            .outerjoin(Server, Server.id == Alert.server_id)
+            .where(*conditions)
+        )
+        if status is not None:
+            statement = statement.where(Alert.status == status)
+        if sort == "risk":
+            statement = statement.order_by(score.desc())
+
+        rows = db.execute(
+            statement.order_by(
+                Alert.created_at.desc(), Alert.id.desc()
+            ).limit(MAX_REPORT_ROWS + 1)
+        ).all()
+
+        if len(rows) > MAX_REPORT_ROWS:
+            raise HTTPException(413, "Уточните фильтры отчёта")
+
+        response = csv_download(alerts_csv(rows), "alerts")
+        audit_report(
+            action="report.alerts",
+            details={"row_count": len(rows), "report_format": "csv"},
+        )
+        return response
 
     status_statement = (
         select(Alert.status, func.count())
@@ -1014,12 +1044,29 @@ def lab_run_history(
     request: Request,
     db: Session = Depends(get_db),
     page: Annotated[int, Query(ge=1)] = 1,
+    export: Literal["", "csv"] = "",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
 
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
+
+    if export == "csv":
+        runs = db.scalars(
+            select(LabRun)
+            .order_by(LabRun.created_at.desc(), LabRun.id.desc())
+            .limit(MAX_REPORT_ROWS + 1)
+        ).all()
+        if len(runs) > MAX_REPORT_ROWS:
+            raise HTTPException(413, "Превышен лимит экспорта")
+
+        response = csv_download(lab_runs_csv(runs), "lab-runs")
+        audit_report(
+            action="report.lab",
+            details={"row_count": len(runs), "report_format": "csv"},
+        )
+        return response
 
     total = db.scalar(
         select(func.count()).select_from(LabRun)
@@ -1594,6 +1641,7 @@ def incident_page(
     period: AlertPeriodFilter = "",
     risk: Literal["", "low", "medium", "high", "critical", "unknown"] = "",
     sort: Literal["newest", "risk"] = "newest",
+    view: Literal["", "print"] = "",
 ):
     settings()
 
@@ -1702,14 +1750,15 @@ def incident_page(
         for item in evidence
     )
 
-    return templates.TemplateResponse(
+    response = templates.TemplateResponse(
         request=request,
-        name="incident.html",
+        name="incident_report.html" if view == "print" else "incident.html",
         context={
             "active_page": "lab" if return_to_lab else "alerts",
             "return_to_lab": return_to_lab,
             "alert": alert,
             "risk_assessment": alert_risk(alert),
+            "report_created_at": datetime.now(timezone.utc).isoformat(),
             "alert_server": alert_server,
             "detection_rule": detection_rule,
             "evidence": evidence,
@@ -1737,6 +1786,14 @@ def incident_page(
             ),
         },
     )
+
+    if view == "print":
+        audit_report(
+            action="report.incident",
+            target_id=alert_id,
+            details={"report_format": "print"},
+        )
+    return response
 
 
 AI_GENERATION_LOCK = Lock()
@@ -1814,6 +1871,9 @@ def incident_explain(alert_id: UUID, request: Request):
 AUDIT_PAGE_SIZE = 25
 
 AUDIT_LABELS = {
+    "report.alerts": "Экспорт оповещений",
+    "report.lab": "Экспорт экспериментов",
+    "report.incident": "Формирование отчёта об инциденте",
     "settings.monitoring": "Изменение настроек мониторинга",
     "server.register": "Регистрация сервера",
     "agent.register": "Регистрация агента",
