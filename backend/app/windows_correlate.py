@@ -6,6 +6,10 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
 from app.models import Alert
+from app.rule_settings import (
+    is_rule_enabled,
+    get_rule_query_parameters,
+)
 
 
 RULE_ID = "windows_failed_login_v1"
@@ -32,6 +36,10 @@ WITH deduplicated AS (
     FROM events e
     JOIN agents a ON a.id = e.agent_id
     WHERE e.source = 'windows.security'
+      AND (
+          CAST(:parameters_since AS timestamptz) IS NULL
+          OR e.occurred_at >= CAST(:parameters_since AS timestamptz)
+      )
       AND e.payload->>'log_name' = 'Security'
       AND e.payload->>'event_id' = '4625'
       AND e.payload->>'synthetic' IS DISTINCT FROM 'true'
@@ -65,7 +73,10 @@ candidate_windows AS (
 SELECT
     anchor.server_id,
     anchor.subject_key,
-    anchor.occurred_at - interval '5 minutes'
+    greatest(
+            anchor.occurred_at - (:window_seconds * interval '1 second'),
+            CAST(:parameters_since AS timestamptz)
+        )
         AS window_start,
     anchor.occurred_at AS window_end,
     count(*) AS event_count,
@@ -78,14 +89,14 @@ JOIN failures related
   ON related.server_id = anchor.server_id
  AND related.subject_key = anchor.subject_key
  AND related.occurred_at >=
-     anchor.occurred_at - interval '5 minutes'
+     anchor.occurred_at - (:window_seconds * interval '1 second')
  AND related.occurred_at <= anchor.occurred_at
 GROUP BY
     anchor.id,
     anchor.server_id,
     anchor.subject_key,
     anchor.occurred_at
-HAVING count(*) >= 5
+HAVING count(*) >= :threshold
 ),
 ordered_windows AS (
     SELECT
@@ -132,11 +143,15 @@ SELECT
 FROM ranked_windows
 WHERE row_num = 1
 ORDER BY window_end, server_id, subject_key
-""")
+""").bindparams(threshold=5, window_seconds=300, parameters_since=None)
 
 
 def run_rule(apply_changes=False):
     with SessionLocal.begin() as db:
+        if apply_changes and not is_rule_enabled(db, RULE_ID):
+            print("Правило отключено:", RULE_ID)
+            return
+
         # Не допускаем одновременного выполнения правила.
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:rule))"),
@@ -144,7 +159,8 @@ def run_rule(apply_changes=False):
         )
 
         windows = db.execute(
-            FIND_FAILURES
+            FIND_FAILURES,
+            get_rule_query_parameters(db, RULE_ID),
         ).mappings().all()
 
         print("Правило:", RULE_ID)

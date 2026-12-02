@@ -15,6 +15,7 @@ from app.linux_audit_detection import (
     AUDIT_SIGNATURES,
     matching_rules,
 )
+from app.rule_settings import disabled_rule_ids
 
 
 WINDOW_SECONDS = 10
@@ -160,6 +161,8 @@ def detect(db, since=None, apply=False, server_id=None):
             {"name": "linux_audit_signatures_v1"},
         )
 
+    disabled = disabled_rule_ids(db) if apply else set()
+
     counters = Counter()
     created = 0
     updated = 0
@@ -172,6 +175,9 @@ def detect(db, since=None, apply=False, server_id=None):
 
     for key, events in groups:
         target_server_id, rule_id, subject = key
+
+        if rule_id in disabled:
+            continue
 
         counters[rule_id] += 1
 

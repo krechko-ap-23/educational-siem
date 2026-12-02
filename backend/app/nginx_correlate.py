@@ -4,6 +4,10 @@ from sqlalchemy import text
 
 from app.correlation_input import EVENT_INPUT, FIXTURE_INPUT
 from app.database import SessionLocal
+from app.rule_settings import (
+    is_rule_enabled,
+    get_rule_query_parameters,
+)
 
 
 RULE_ID = "nginx_http_404_burst_v1"
@@ -21,6 +25,10 @@ hits AS (
         e.payload->>'src_ip' AS src_ip
     FROM input_events e
     WHERE e.source = 'nginx.access'
+      AND (
+          CAST(:parameters_since AS timestamptz) IS NULL
+          OR e.occurred_at >= CAST(:parameters_since AS timestamptz)
+      )
       AND e.payload->>'status_code' = '404'
       AND e.payload->>'synthetic' IS DISTINCT FROM 'true'
       AND NULLIF(btrim(e.payload->>'src_ip'), '') IS NOT NULL
@@ -30,7 +38,10 @@ candidate_windows AS (
         anchor.id AS anchor_id,
         anchor.server_id,
         anchor.src_ip,
-        anchor.occurred_at - interval '2 minutes'
+        greatest(
+            anchor.occurred_at - (:window_seconds * interval '1 second'),
+            CAST(:parameters_since AS timestamptz)
+        )
             AS window_start,
         anchor.occurred_at AS window_end,
         count(*) AS event_count,
@@ -43,7 +54,7 @@ candidate_windows AS (
       ON related.server_id = anchor.server_id
      AND related.src_ip = anchor.src_ip
      AND related.occurred_at >=
-         anchor.occurred_at - interval '2 minutes'
+         anchor.occurred_at - (:window_seconds * interval '1 second')
      AND (related.occurred_at, related.id) <=
          (anchor.occurred_at, anchor.id)
     GROUP BY
@@ -51,7 +62,7 @@ candidate_windows AS (
         anchor.server_id,
         anchor.src_ip,
         anchor.occurred_at
-    HAVING count(*) >= 5
+    HAVING count(*) >= :threshold
 ),
 ordered_windows AS (
     SELECT
@@ -98,7 +109,7 @@ SELECT
 FROM ranked_windows
 WHERE row_num = 1
 ORDER BY window_end, server_id, src_ip
-""")
+""").bindparams(threshold=5, window_seconds=120, parameters_since=None)
 
 
 FIND_WINDOWS = _window_query(EVENT_INPUT)
@@ -107,7 +118,10 @@ FIND_FIXTURE_WINDOWS = _window_query(FIXTURE_INPUT)
 
 def run_rule():
     with SessionLocal() as db:
-        windows = db.execute(FIND_WINDOWS).mappings().all()
+        windows = db.execute(
+            FIND_WINDOWS,
+            get_rule_query_parameters(db, RULE_ID),
+        ).mappings().all()
 
         print("Правило:", RULE_ID)
         print("Режим: проверка без изменений БД")
@@ -133,12 +147,19 @@ def apply_rule():
     changed = 0
 
     with SessionLocal.begin() as db:
+        if not is_rule_enabled(db, RULE_ID):
+            print("Правило отключено:", RULE_ID)
+            return
+
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:rule))"),
             {"rule": RULE_ID},
         )
 
-        windows = db.execute(FIND_WINDOWS).mappings().all()
+        windows = db.execute(
+            FIND_WINDOWS,
+            get_rule_query_parameters(db, RULE_ID),
+        ).mappings().all()
 
         for window in windows:
             source_ip = str(ip_address(window["src_ip"]))

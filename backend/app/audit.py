@@ -5,6 +5,20 @@ from app.models import AuditLog
 
 
 AUDIT_ACTIONS = {
+    "rule.parameters": (
+        "rule",
+        {
+            "previous_threshold",
+            "new_threshold",
+            "previous_window_seconds",
+            "new_window_seconds",
+            "reset",
+        },
+    ),
+    "rule.state": (
+        "rule",
+        {"previous_enabled", "new_enabled"},
+    ),
     "auth.login": (
         None,
         {"reason"},

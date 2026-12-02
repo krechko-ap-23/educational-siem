@@ -3,6 +3,10 @@ from ipaddress import ip_address
 from sqlalchemy import text
 
 from app.database import SessionLocal
+from app.rule_settings import (
+    is_rule_enabled,
+    get_rule_query_parameters,
+)
 
 
 RULE_ID = "ssh_real_failed_login_v1"
@@ -24,6 +28,10 @@ WITH raw_hits AS (
         'linux.journald',
         'windows.openssh'
     )
+      AND (
+          CAST(:parameters_since AS timestamptz) IS NULL
+          OR e.occurred_at >= CAST(:parameters_since AS timestamptz)
+      )
       AND e.payload->>'event_type' = 'authentication_failure'
       AND e.payload->>'service' = 'ssh'
       AND e.payload->>'outcome' = 'failure'
@@ -62,7 +70,10 @@ candidate_windows AS (
         anchor.id AS anchor_id,
         anchor.server_id,
         anchor.src_ip,
-        anchor.occurred_at - interval '2 minutes'
+        greatest(
+            anchor.occurred_at - (:window_seconds * interval '1 second'),
+            CAST(:parameters_since AS timestamptz)
+        )
             AS window_start,
         anchor.occurred_at AS window_end,
         count(*) AS event_count,
@@ -75,7 +86,7 @@ candidate_windows AS (
       ON related.server_id = anchor.server_id
      AND related.src_ip = anchor.src_ip
      AND related.occurred_at >=
-         anchor.occurred_at - interval '2 minutes'
+         anchor.occurred_at - (:window_seconds * interval '1 second')
      AND (related.occurred_at, related.id) <=
          (anchor.occurred_at, anchor.id)
     GROUP BY
@@ -83,7 +94,7 @@ candidate_windows AS (
         anchor.server_id,
         anchor.src_ip,
         anchor.occurred_at
-    HAVING count(*) >= 5
+    HAVING count(*) >= :threshold
 ),
 ordered_windows AS (
     SELECT
@@ -130,12 +141,15 @@ SELECT
 FROM ranked_windows
 WHERE row_num = 1
 ORDER BY window_end, server_id, src_ip
-""")
+""").bindparams(threshold=5, window_seconds=120, parameters_since=None)
 
 
 def run_rule():
     with SessionLocal() as db:
-        windows = db.execute(FIND_WINDOWS).mappings().all()
+        windows = db.execute(
+            FIND_WINDOWS,
+            get_rule_query_parameters(db, RULE_ID),
+        ).mappings().all()
 
         print("Правило:", RULE_ID)
         print("Режим: проверка без изменений БД")
@@ -161,12 +175,19 @@ def apply_rule():
     changed = 0
 
     with SessionLocal.begin() as db:
+        if not is_rule_enabled(db, RULE_ID):
+            print("Правило отключено:", RULE_ID)
+            return
+
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:rule))"),
             {"rule": RULE_ID},
         )
 
-        windows = db.execute(FIND_WINDOWS).mappings().all()
+        windows = db.execute(
+            FIND_WINDOWS,
+            get_rule_query_parameters(db, RULE_ID),
+        ).mappings().all()
 
         for window in windows:
             source_ip = str(ip_address(window["src_ip"]))

@@ -10,6 +10,7 @@ from app.models import Agent, Event, Alert
 from app.rule_catalog import DOCKER_RULES
 from app.docker_detection import RESTART_BURST_RULE
 from app.docker_groups import find_docker_groups
+from app.rule_settings import disabled_rule_ids
 
 
 def make_subject(group, events):
@@ -72,11 +73,16 @@ def detect(db, since=None, apply=False, server_id=None):
             {"name": "docker_security_correlation_v1"},
         )
 
+    disabled = disabled_rule_ids(db) if apply else set()
+
     counters = Counter()
     created = 0
 
     for group, events in find_groups(db, since, server_id):
         rule_id = group.rule_id
+        if rule_id in disabled:
+            continue
+
         counters[rule_id] += 1
 
         if not apply:

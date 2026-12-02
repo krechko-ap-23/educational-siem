@@ -3414,3 +3414,74 @@ body.login-screen {
         font-size: 22px;
     }
 }
+
+
+/* Detection rule management */
+.rules-console .lab-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.rules-console .lab-form input[type="number"] {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px 14px;
+    margin-top: 8px;
+    background: #0e1624;
+    color: #e8f1ff;
+    border: 1px solid #2b4157;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.rules-console .lab-form-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.rules-console .lab-button {
+    padding: 10px 16px;
+    background: #2dd4bf;
+    color: #0e1624;
+    border: 1px solid #2dd4bf;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.rules-console .lab-button.lab-secondary {
+    background: transparent;
+    color: #2dd4bf;
+    border: 1px solid #30475d;
+}
+
+.rules-console .lab-button:hover {
+    filter: brightness(1.12);
+}
+
+.rules-console .lab-button:focus-visible,
+.rules-console .lab-form input:focus-visible {
+    outline: 2px solid #2dd4bf;
+    outline-offset: 3px;
+}
+
+.rules-console .lab-status-closed {
+    color: #34d399;
+    border-color: #34d399;
+}
+
+.rules-console .lab-status-in_progress {
+    color: #fbbf24;
+    border-color: #fbbf24;
+}
+
+@media (max-width: 700px) {
+    .rules-console .lab-form {
+        grid-template-columns: 1fr;
+    }
+}

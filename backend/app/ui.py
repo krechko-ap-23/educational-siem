@@ -4,7 +4,14 @@ from app.ai.config import OLLAMA_MODEL
 from app.ai.service import explain_alert
 from app.ai.context import ContextError
 from app.database import SessionLocal
-from app.rule_catalog import ALL_RULES
+from app.rule_catalog import ALL_RULES, RULES_BY_ID
+from app.rule_settings import (
+    DEFAULT_RULE_PARAMETERS,
+    get_rule_states,
+    set_rule_enabled,
+    get_rule_parameters,
+    set_rule_parameters,
+)
 import hashlib
 import hmac
 import json
@@ -1001,12 +1008,18 @@ def rules_page(
     priority: Annotated[str, Query(max_length=32)] = "",
     method: Annotated[str, Query(max_length=32)] = "",
     source: Annotated[str, Query(max_length=255)] = "",
+    state: Annotated[str, Query(max_length=16)] = "",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
 
     if sessions.get(token, 0) <= monotonic():
         return RedirectResponse("/ui/login", status_code=303)
+
+    if state not in {"", "enabled", "disabled"}:
+        raise HTTPException(422, "Неизвестное состояние правила")
+
+    rule_states = get_rule_states(db)
 
     now = datetime.now(timezone.utc)
     since = now - timedelta(hours=24)
@@ -1051,6 +1064,12 @@ def rules_page(
     filtered = []
 
     for rule in ALL_RULES:
+        if state == "enabled" and not rule_states[rule.id]:
+            continue
+
+        if state == "disabled" and rule_states[rule.id]:
+            continue
+
         if priority and rule.severity != priority:
             continue
 
@@ -1101,6 +1120,17 @@ def rules_page(
         name="rules.html",
         context={
             "active_page": "rules",
+            "rule_states": rule_states,
+            "rule_parameters": {
+                rule_id: get_rule_parameters(db, rule_id)
+                for rule_id in DEFAULT_RULE_PARAMETERS
+            },
+            "rule_parameter_defaults": DEFAULT_RULE_PARAMETERS,
+            "parameter_csrf": rule_parameters_csrf(token),
+            "enabled_count": sum(rule_states.values()),
+            "disabled_count": len(rule_states) - sum(rule_states.values()),
+            "rule_state_filter": state,
+            "rule_csrf": rule_state_csrf(token),
             "rules": filtered,
             "rule_stats": rule_stats,
             "summary": summary,
@@ -1696,6 +1726,8 @@ def incident_explain(alert_id: UUID, request: Request):
 AUDIT_PAGE_SIZE = 25
 
 AUDIT_LABELS = {
+    "rule.parameters": "Изменение параметров правила",
+    "rule.state": "Изменение активности правила",
     "auth.login": "Вход в систему",
     "auth.logout": "Выход из системы",
     "incident.status": "Изменение статуса инцидента",
@@ -1866,5 +1898,219 @@ def audit_page(
                 if page < page_count else None
             ),
         },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def rule_state_csrf(token: str) -> str:
+    return hmac.new(
+        token.encode("utf-8"),
+        b"rule-state",
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def commit_rule_state(
+    db: Session,
+    rule_id: str,
+    enabled: bool,
+) -> None:
+    try:
+        set_rule_enabled(db, rule_id, enabled)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/rules/{rule_id}/state")
+async def rule_state_submit(
+    rule_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        raise HTTPException(401, "Войдите в интерфейс")
+
+    require_origin(request, origin)
+
+    if rule_id not in RULES_BY_ID:
+        raise HTTPException(404, "Правило не найдено")
+
+    content_type = request.headers.get(
+        "content-type", ""
+    ).split(";", 1)[0].strip().lower()
+
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+
+    body = bytearray()
+
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise HTTPException(413)
+        body.extend(chunk)
+
+    try:
+        fields = parse_qs(
+            body.decode("utf-8"),
+            max_num_fields=2,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise HTTPException(400) from None
+
+    if (
+        set(fields) != {"enabled", "csrf_token"}
+        or any(len(values) != 1 for values in fields.values())
+    ):
+        raise HTTPException(400)
+
+    if not hmac.compare_digest(
+        fields["csrf_token"][0].encode("utf-8"),
+        rule_state_csrf(token).encode("ascii"),
+    ):
+        raise HTTPException(403, "Запрос отклонён")
+
+    value = fields["enabled"][0]
+
+    if value not in {"true", "false"}:
+        raise HTTPException(422, "Некорректное состояние")
+
+    await run_in_threadpool(
+        commit_rule_state,
+        db,
+        rule_id,
+        value == "true",
+    )
+
+    return RedirectResponse(
+        "/ui/rules?" + urlencode({"q": rule_id}),
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def rule_parameters_csrf(token: str) -> str:
+    return hmac.new(
+        token.encode("utf-8"),
+        b"rule-parameters",
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def commit_rule_parameters(
+    db: Session,
+    rule_id: str,
+    threshold: int | None,
+    window_seconds: int | None,
+):
+    try:
+        set_rule_parameters(
+            db, rule_id, threshold, window_seconds
+        )
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/rules/{rule_id}/parameters")
+async def rule_parameters_submit(
+    rule_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        raise HTTPException(401, "Войдите в интерфейс")
+
+    require_origin(request, origin)
+
+    if rule_id not in RULES_BY_ID:
+        raise HTTPException(404, "Правило не найдено")
+
+    if rule_id not in DEFAULT_RULE_PARAMETERS:
+        raise HTTPException(422, "Параметры правила фиксированы")
+
+    content_type = request.headers.get(
+        "content-type", ""
+    ).split(";", 1)[0].strip().lower()
+
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+
+    body = bytearray()
+
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise HTTPException(413)
+        body.extend(chunk)
+
+    try:
+        fields = parse_qs(
+            body.decode("utf-8"),
+            max_num_fields=4,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise HTTPException(400) from None
+
+    if (
+        set(fields) != {
+            "csrf_token", "threshold",
+            "window_seconds", "operation",
+        }
+        or any(len(values) != 1 for values in fields.values())
+    ):
+        raise HTTPException(400)
+
+    if not hmac.compare_digest(
+        fields["csrf_token"][0].encode("utf-8"),
+        rule_parameters_csrf(token).encode("ascii"),
+    ):
+        raise HTTPException(403, "Запрос отклонён")
+
+    operation = fields["operation"][0]
+
+    if operation == "reset":
+        threshold = None
+        window_seconds = None
+
+    elif operation == "save":
+        try:
+            threshold = int(fields["threshold"][0])
+            window_seconds = int(fields["window_seconds"][0])
+        except ValueError:
+            raise HTTPException(422, "Некорректные параметры") from None
+
+        if (
+            not 2 <= threshold <= 100
+            or not 10 <= window_seconds <= 3600
+        ):
+            raise HTTPException(422, "Параметры вне допустимого диапазона")
+
+    else:
+        raise HTTPException(422, "Неизвестная операция")
+
+    await run_in_threadpool(
+        commit_rule_parameters,
+        db,
+        rule_id,
+        threshold,
+        window_seconds,
+    )
+
+    return RedirectResponse(
+        "/ui/rules?" + urlencode({"q": rule_id}),
+        status_code=303,
         headers={"Cache-Control": "no-store"},
     )

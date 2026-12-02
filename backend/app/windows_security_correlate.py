@@ -9,6 +9,7 @@ from app.database import SessionLocal
 from app.models import Agent, Event, Alert
 from app.rule_catalog import WINDOWS_SIGNATURES
 from app.windows_normalizer import normalize_windows_event
+from app.rule_settings import disabled_rule_ids
 
 
 def matching_rules(source, payload):
@@ -120,6 +121,8 @@ def detect(db, since=None, apply=False, server_id=None):
             Agent.server_id == server_id
         )
 
+    disabled = disabled_rule_ids(db) if apply else set()
+
     counters = Counter()
     seen = set()
     created = 0
@@ -129,6 +132,9 @@ def detect(db, since=None, apply=False, server_id=None):
             event.source,
             event.payload,
         ):
+            if rule.id in disabled:
+                continue
+
             subject = event_subject(event)
 
             key = (

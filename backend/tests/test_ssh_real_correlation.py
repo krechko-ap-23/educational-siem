@@ -104,7 +104,7 @@ class RealSSHCorrelationTests(unittest.TestCase):
             + FIND_WINDOWS.text
             + ") AS candidate "
             "WHERE server_id IN (:server1, :server2)"
-        ).bindparams(
+        ).bindparams(threshold=5, window_seconds=120, parameters_since=None).bindparams(
             server1=self.servers[0].id,
             server2=self.servers[1].id,
         )

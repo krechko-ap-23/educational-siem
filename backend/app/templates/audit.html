@@ -107,6 +107,13 @@
         </div>
 
         {% set detail_labels = {
+            "previous_threshold": "Предыдущий порог",
+            "new_threshold": "Новый порог",
+            "previous_window_seconds": "Предыдущее окно (сек.)",
+            "new_window_seconds": "Новое окно (сек.)",
+            "reset": "Восстановление исходных параметров",
+            "previous_enabled": "Предыдущее состояние",
+            "new_enabled": "Новое состояние",
             "previous_status": "Предыдущий статус",
             "new_status": "Новый статус",
             "scenario_id": "Сценарий",
@@ -179,6 +186,10 @@
                                     <small>{{ detail_labels[key] }}:</small>
                                     {% if key == "passed" %}
                                         {{ "PASS" if value else "FAIL" }}
+                                    {% elif key in ("previous_enabled", "new_enabled") %}
+                                        {{ "Включено" if value else "Отключено" }}
+                                    {% elif key == "reset" %}
+                                        {{ "Да" if value else "Нет" }}
                                     {% elif value is string %}
                                         {{ detail_values.get(value, value) }}
                                     {% else %}

@@ -7,6 +7,10 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.database import SessionLocal
 from app.models import Alert
+from app.rule_settings import (
+    is_rule_enabled,
+    get_rule_query_parameters,
+)
 
 
 RULE_ID = "ssh_failed_login_v1"
@@ -23,6 +27,10 @@ WITH input_events AS (
         e.payload->>'src_ip' AS src_ip
     FROM input_events AS e
     WHERE e.source = 'linux.journald'
+      AND (
+          CAST(:parameters_since AS timestamptz) IS NULL
+          OR e.occurred_at >= CAST(:parameters_since AS timestamptz)
+      )
       AND e.payload->>'event_type' = 'authentication_failure'
       AND e.payload->>'service' = 'ssh'
       AND e.payload->>'outcome' = 'failure'
@@ -32,7 +40,10 @@ WITH input_events AS (
 SELECT
     anchor.server_id,
     anchor.src_ip,
-    anchor.occurred_at - interval '2 minutes' AS window_start,
+    greatest(
+            anchor.occurred_at - (:window_seconds * interval '1 second'),
+            CAST(:parameters_since AS timestamptz)
+        ) AS window_start,
     anchor.occurred_at AS window_end,
     count(*) AS event_count,
     array_agg(
@@ -42,12 +53,12 @@ FROM failures AS anchor
 JOIN failures AS related
   ON related.server_id = anchor.server_id
  AND related.src_ip = anchor.src_ip
- AND related.occurred_at >= anchor.occurred_at - interval '2 minutes'
+ AND related.occurred_at >= anchor.occurred_at - (:window_seconds * interval '1 second')
  AND related.occurred_at <= anchor.occurred_at
 GROUP BY anchor.id, anchor.server_id, anchor.src_ip, anchor.occurred_at
-HAVING count(*) >= 5
+HAVING count(*) >= :threshold
 ORDER BY window_end, anchor.id
-""")
+""").bindparams(threshold=5, window_seconds=120, parameters_since=None)
 
 
 FIND_WINDOWS = _window_query("""
@@ -74,8 +85,12 @@ def run_training_rule(server_id: UUID | None = None):
     changed = 0
 
     with SessionLocal.begin() as db:
+        if not is_rule_enabled(db, RULE_ID):
+            print("Правило отключено:", RULE_ID)
+            return
+
         query = FIND_WINDOWS
-        parameters = {}
+        parameters = get_rule_query_parameters(db, RULE_ID)
 
         if server_id is not None:
             query = text(

@@ -11,6 +11,7 @@ from app.models import Event, Agent, Alert
 from app.powershell_normalizer import normalize_powershell_event
 from app.powershell_assembler import assemble_script_block
 from app.powershell_detection import detect_powershell
+from app.rule_settings import disabled_rule_ids
 
 
 LOCK_NAME = "powershell_correlate_v1"
@@ -35,6 +36,8 @@ def detect(db, since=None, apply=False, server_id=None):
             ),
             {"name": LOCK_NAME},
         )
+
+    disabled = disabled_rule_ids(db) if apply else set()
 
     statement = (
         select(Event, Agent.server_id)
@@ -155,6 +158,9 @@ def detect(db, since=None, apply=False, server_id=None):
         )
 
         for detection in detections:
+            if detection.rule_id in disabled:
+                continue
+
             found += 1
             matches[detection.rule_id] += 1
 
@@ -221,6 +227,9 @@ def detect(db, since=None, apply=False, server_id=None):
             continue
 
         rule_id = "powershell_encoded_command_v1"
+
+        if rule_id in disabled:
+            continue
 
         record_id = str(
             event.payload.get("record_id") or ""

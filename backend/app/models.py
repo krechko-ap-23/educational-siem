@@ -251,3 +251,33 @@ class AuditLog(Base):
         DateTime(timezone=True),
         server_default=func.clock_timestamp(),
     )
+
+
+class RuleSetting(Base):
+    __tablename__ = "rule_settings"
+
+    __table_args__ = (
+        CheckConstraint(
+            '(threshold IS NULL AND window_seconds IS NULL) OR (threshold IS NOT NULL AND window_seconds IS NOT NULL AND threshold BETWEEN 2 AND 100 AND window_seconds BETWEEN 10 AND 3600)',
+            name="ck_rule_settings_parameters",
+        ),
+    )
+
+    threshold: Mapped[int | None] = mapped_column()
+    window_seconds: Mapped[int | None] = mapped_column()
+    parameters_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    rule_id: Mapped[str] = mapped_column(
+        String(100), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(
+        default=True,
+        server_default=text("true"),
+    )
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.clock_timestamp(),
+    )

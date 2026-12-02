@@ -6,6 +6,7 @@ from sqlalchemy import text, select
 
 from app.database import SessionLocal
 from app.models import Alert
+from app.rule_settings import is_rule_enabled
 
 
 RULE_ID = "windows_user_created_then_admin_v1"
@@ -148,6 +149,9 @@ def sequence_subject(row):
 
 
 def detect(db, since=None, apply=False, server_id=None):
+    if apply and not is_rule_enabled(db, RULE_ID):
+        return [], 0
+
     if apply:
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:rule))"),

@@ -33,6 +33,8 @@
         <div class="explorer-counter">
             <span>Найдено правил</span>
             <strong>{{ rules | length }}</strong>
+            <small>Включено: {{ enabled_count }}</small>
+            <small>Отключено: {{ disabled_count }}</small>
         </div>
 
     </section>
@@ -142,6 +144,21 @@
                 </div>
 
                 <div>
+                    <label for="rule-state">Состояние правила</label>
+                    <select id="rule-state" name="state">
+                        <option value="">Все правила</option>
+                        <option value="enabled"
+                            {% if rule_state_filter == "enabled" %}selected{% endif %}>
+                            Включённые
+                        </option>
+                        <option value="disabled"
+                            {% if rule_state_filter == "disabled" %}selected{% endif %}>
+                            Отключённые
+                        </option>
+                    </select>
+                </div>
+
+                <div>
 
                     <label for="rule-source">Источник событий</label>
 
@@ -222,7 +239,22 @@
 
             </div>
 
+            <div class="rule-method">
+                {% if rule_states[rule.id] %}
+                <span class="lab-badge lab-status-closed">
+                    Включено
+                </span>
+                {% else %}
+                <span class="lab-badge lab-status-in_progress">
+                    Отключено
+                </span>
+                {% endif %}
+            </div>
+
             <p class="rule-description">
+                {% if rule.id in rule_parameters %}
+                Исходное условие:
+                {% endif %}
                 {{ rule.description }}
             </p>
 
@@ -271,6 +303,99 @@
             </details>
 
             {% endif %}
+
+            {% if rule.id in rule_parameters %}
+            {% set parameters = rule_parameters[rule.id] %}
+            {% set defaults = rule_parameter_defaults[rule.id] %}
+
+            <details class="detail-json" open>
+                <summary>Управление параметрами</summary>
+
+                <div class="rule-parameters">
+                    <p>
+                        Текущее условие: не менее
+                        <strong>{{ parameters.threshold }}</strong>
+                        событий за
+                        <strong>{{ parameters.window_seconds }}</strong>
+                        секунд.
+                    </p>
+
+                    <p>
+                        Исходные параметры:
+                        {{ defaults.threshold }} событий,
+                        {{ defaults.window_seconds }} сек.
+                    </p>
+
+                    <form class="lab-form" method="post"
+                          action="/ui/rules/{{ rule.id }}/parameters">
+
+                        <input type="hidden" name="csrf_token"
+                               value="{{ parameter_csrf }}">
+
+                        <div>
+                            <label for="threshold-{{ rule.id }}">
+                                Порог событий
+                            </label>
+
+                            <input id="threshold-{{ rule.id }}"
+                                   type="number" name="threshold"
+                                   min="2" max="100" step="1"
+                                   value="{{ parameters.threshold }}"
+                                   required>
+                        </div>
+
+                        <div>
+                            <label for="window-{{ rule.id }}">
+                                Временное окно (сек.)
+                            </label>
+
+                            <input id="window-{{ rule.id }}"
+                                   name="window_seconds"
+                                   type="number"
+                                   min="10" max="3600" step="1"
+                                   value="{{ parameters.window_seconds }}"
+                                   required>
+                        </div>
+
+                        <div class="lab-form-actions">
+                            <button class="lab-button" type="submit"
+                                    name="operation" value="save">
+                                Сохранить
+                            </button>
+
+                            <button class="lab-button lab-secondary"
+                                    type="submit" name="operation"
+                                    value="reset" formnovalidate>
+                                Восстановить
+                            </button>
+                        </div>
+                    </form>
+
+                    <small>
+                        Изменения действуют для событий после сохранения.
+                        Эталонные эксперименты используют исходные параметры.
+                    </small>
+                </div>
+            </details>
+
+            {% else %}
+            <small>Фиксированные параметры обнаружения</small>
+            {% endif %}
+
+            <form method="post"
+                  action="/ui/rules/{{ rule.id }}/state">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ rule_csrf }}">
+                <input type="hidden" name="enabled"
+                       value="{{ 'false' if rule_states[rule.id] else 'true' }}">
+
+                <button class="lab-button lab-secondary" type="submit">
+                    {{ "Отключить правило"
+                       if rule_states[rule.id]
+                       else "Включить правило" }}
+                </button>
+            </form>
 
             <div class="rule-card-footer">
 

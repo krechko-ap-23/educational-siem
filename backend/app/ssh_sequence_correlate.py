@@ -7,6 +7,7 @@ from sqlalchemy import select, text
 from app.correlation_input import EVENT_INPUT, FIXTURE_INPUT
 from app.database import SessionLocal
 from app.models import Alert
+from app.rule_settings import is_rule_enabled
 
 
 RULE_ID = "ssh_failed_then_success_v1"
@@ -197,6 +198,9 @@ def subject_key(row):
 
 
 def detect(db, since=None, apply=False, server_id=None):
+    if apply and not is_rule_enabled(db, RULE_ID):
+        return [], 0
+
     if apply:
         db.execute(
             text(

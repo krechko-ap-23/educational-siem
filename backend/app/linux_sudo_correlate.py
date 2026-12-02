@@ -10,6 +10,7 @@ from app.models import Agent, Event, Alert
 from app.rule_catalog import LINUX_SUDO_RULES
 from app.linux_sudo_groups import find_sudo_groups
 from app.linux_sudo_detection import SUDO_FAILED_AUTH
+from app.rule_settings import disabled_rule_ids
 
 
 def find_groups(db, since=None, server_id=None):
@@ -57,6 +58,8 @@ def detect(db, since=None, apply=False, server_id=None):
             {"name": "linux_sudo_correlation_v1"},
         )
 
+    disabled = disabled_rule_ids(db) if apply else set()
+
     counters = Counter()
     created = 0
     updated = 0
@@ -65,6 +68,9 @@ def detect(db, since=None, apply=False, server_id=None):
         db, since=since, server_id=server_id
     ):
         target_server_id, rule_id, subject = key
+
+        if rule_id in disabled:
+            continue
 
         counters[rule_id] += 1
 
