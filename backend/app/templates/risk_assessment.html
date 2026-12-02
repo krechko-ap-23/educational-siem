@@ -1,0 +1,72 @@
+<section class="dash-panel risk-assessment">
+
+    <div class="dash-panel-heading">
+        <div>
+            <div class="dash-eyebrow">RISK ASSESSMENT</div>
+            <h2>Оценка риска инцидента</h2>
+            <p>Приоритизация расследования по балльной модели</p>
+        </div>
+
+        <span class="risk-score {{ risk_assessment.level }}">
+            {{ risk_assessment.label }}
+        </span>
+    </div>
+
+    {% if risk_assessment.known %}
+
+    <div class="risk-total {{ risk_assessment.level }}">
+        <strong>{{ risk_assessment.score }}</strong>
+        <span>/ 100</span>
+    </div>
+
+    <meter class="risk-meter {{ risk_assessment.level }}"
+           min="0"
+           max="100"
+           value="{{ risk_assessment.score }}"
+           aria-label="Оценка риска"></meter>
+
+    <div class="risk-summary-grid">
+        <div class="investigation-kpi">
+            <span>Критичность правила</span>
+            <strong>+{{ risk_assessment.severity_points }}</strong>
+        </div>
+        <div class="investigation-kpi">
+            <span>Дополнительные события</span>
+            <strong>+{{ risk_assessment.evidence_points }}</strong>
+        </div>
+        <div class="investigation-kpi">
+            <span>Метод обнаружения</span>
+            <strong>+{{ risk_assessment.method_points }}</strong>
+        </div>
+    </div>
+
+    <details class="risk-explanation">
+        <summary>Как рассчитывается Risk Score?</summary>
+        <p>Базовый балл определяется приоритетом правила:
+            LOW — 20, MEDIUM — 40, HIGH — 65, CRITICAL — 80.</p>
+        <p>Каждое дополнительное событие добавляет один балл,
+            но не более 15 баллов в сумме.</p>
+        <p>Метод обнаружения: сигнатурный — 0,
+            пороговый — 3, последовательность — 5 баллов.</p>
+    </details>
+
+    {% else %}
+
+    <p>Оценка недоступна: правило отсутствует
+        в текущем каталоге обнаружения.</p>
+
+    {% endif %}
+
+    {% if risk_assessment.synthetic %}
+    <p class="risk-training-note">
+        Учебный инцидент. Балл используется только
+        для учебной оценки приоритета.
+    </p>
+    {% endif %}
+
+    <p class="risk-disclaimer">
+        Risk Score не является вероятностью атаки.
+        Высокий балл требует проверки оператором.
+    </p>
+
+</section>

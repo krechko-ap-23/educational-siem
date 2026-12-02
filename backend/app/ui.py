@@ -5,6 +5,7 @@ from app.ai.service import explain_alert
 from app.ai.context import ContextError
 from app.database import SessionLocal
 from app.rule_catalog import ALL_RULES, RULES_BY_ID
+from app.risk_score import alert_risk, risk_score_expression
 from app.rule_settings import (
     DEFAULT_RULE_PARAMETERS,
     get_rule_states,
@@ -205,6 +206,8 @@ def alert_list_query(
     priority: str = "",
     kind: str = "",
     period: str = "",
+    risk: str = "",
+    sort: str = "newest",
 ) -> str:
     params = {}
 
@@ -226,6 +229,12 @@ def alert_list_query(
     if period:
         params["period"] = period
 
+    if risk:
+        params["risk"] = risk
+
+    if sort != "newest":
+        params["sort"] = sort
+
     return f"?{urlencode(params)}" if params else ""
 
 
@@ -239,6 +248,8 @@ def alerts_page(
     priority: AlertPriorityFilter = "",
     kind: AlertKindFilter = "",
     period: AlertPeriodFilter = "",
+    risk: Literal["", "low", "medium", "high", "critical", "unknown"] = "",
+    sort: Literal["newest", "risk"] = "newest",
 ):
     settings()
     token = request.cookies.get(COOKIE, "")
@@ -254,6 +265,27 @@ def alerts_page(
     }
 
     conditions = []
+
+    score = risk_score_expression(
+        Alert.rule_id, Alert.event_count
+    )
+
+    known = Alert.rule_id.in_(list(rules))
+
+    risk_ranges = {
+        "low": (0, 29),
+        "medium": (30, 59),
+        "high": (60, 79),
+        "critical": (80, 100),
+    }
+
+    if risk == "unknown":
+        conditions.append(~known)
+    elif risk:
+        conditions.extend([
+            known,
+            score.between(*risk_ranges[risk]),
+        ])
 
     if search:
         term = search.casefold()
@@ -321,6 +353,8 @@ def alerts_page(
             priority,
             kind,
             period,
+            risk,
+            sort,
         )
 
     status_statement = (
@@ -358,10 +392,14 @@ def alerts_page(
         select(Alert)
         .outerjoin(Server, Server.id == Alert.server_id)
         .where(*conditions)
-        .order_by(
-            Alert.created_at.desc(),
-            Alert.id.desc(),
-        )
+    )
+
+    if sort == "risk":
+        statement = statement.order_by(score.desc())
+
+    statement = statement.order_by(
+        Alert.created_at.desc(),
+        Alert.id.desc(),
     )
 
     if status is not None:
@@ -406,6 +444,12 @@ def alerts_page(
             "active_page": "alerts",
             "alerts": displayed,
             "rules": rules,
+            "risk_scores": {
+                alert.id: alert_risk(alert)
+                for alert in displayed
+            },
+            "risk_filter": risk,
+            "sort_filter": sort,
             "server_names": server_names,
             "selected_status": status,
             "status_counts": status_counts,
@@ -567,6 +611,8 @@ async def incident_status(
     priority: AlertPriorityFilter = "",
     kind: AlertKindFilter = "",
     period: AlertPeriodFilter = "",
+    risk: Literal["", "low", "medium", "high", "critical", "unknown"] = "",
+    sort: Literal["newest", "risk"] = "newest",
 ):
     origin, _, _ = settings()
     token = request.cookies.get(COOKIE, "")
@@ -612,7 +658,7 @@ async def incident_status(
     await run_in_threadpool(
         change_alert_status, db, alert_id, previous_status, new_status, closure_note or None,
     )
-    filter_query = "?from_lab=1" if from_lab else alert_list_query(status, page, q.strip(), priority, kind, period)
+    filter_query = "?from_lab=1" if from_lab else alert_list_query(status, page, q.strip(), priority, kind, period, risk, sort)
     return RedirectResponse(f"/ui/alerts/{alert_id}{filter_query}", status_code=303)
 
 
@@ -1546,6 +1592,8 @@ def incident_page(
     priority: AlertPriorityFilter = "",
     kind: AlertKindFilter = "",
     period: AlertPeriodFilter = "",
+    risk: Literal["", "low", "medium", "high", "critical", "unknown"] = "",
+    sort: Literal["newest", "risk"] = "newest",
 ):
     settings()
 
@@ -1661,12 +1709,13 @@ def incident_page(
             "active_page": "lab" if return_to_lab else "alerts",
             "return_to_lab": return_to_lab,
             "alert": alert,
+            "risk_assessment": alert_risk(alert),
             "alert_server": alert_server,
             "detection_rule": detection_rule,
             "evidence": evidence,
             "available_evidence": available_evidence,
             "evidence_total": len(alert.evidence_ids or []),
-            "filter_query": "?from_lab=1" if return_to_lab else alert_list_query(status, page, q.strip(), priority, kind, period),
+            "filter_query": "?from_lab=1" if return_to_lab else alert_list_query(status, page, q.strip(), priority, kind, period, risk, sort),
             "next_status": STATUS_TRANSITIONS.get(alert.status),
             "closure_note_limit": CLOSURE_NOTE_LIMIT,
             "csrf_token": status_csrf_token(token),

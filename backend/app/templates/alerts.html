@@ -169,6 +169,43 @@
 
             </div>
 
+            <div class="risk-filter-grid">
+
+                <div>
+                    <label for="alert-risk">Уровень риска</label>
+                    <select id="alert-risk" name="risk">
+                        {% for value, label in [
+                            ("", "Все уровни"),
+                            ("low", "Низкий: 0–29"),
+                            ("medium", "Средний: 30–59"),
+                            ("high", "Высокий: 60–79"),
+                            ("critical", "Критический: 80–100"),
+                            ("unknown", "Не оценён")
+                        ] %}
+                        <option value="{{ value }}"
+                            {% if value == risk_filter %}selected{% endif %}>
+                            {{ label }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <label for="alert-sort">Сортировка</label>
+                    <select id="alert-sort" name="sort">
+                        <option value="newest"
+                            {% if sort_filter == "newest" %}selected{% endif %}>
+                            Сначала новые
+                        </option>
+                        <option value="risk"
+                            {% if sort_filter == "risk" %}selected{% endif %}>
+                            По убыванию риска
+                        </option>
+                    </select>
+                </div>
+
+            </div>
+
             <div class="explorer-actions">
 
                 <button type="submit"
@@ -209,7 +246,8 @@
             </div>
 
             <span class="explorer-sort">
-                Сначала новые
+                {{ "По убыванию риска" if sort_filter == "risk"
+                    else "Сначала новые" }}
             </span>
         </div>
 
@@ -233,6 +271,7 @@
                         <th scope="col">Создано</th>
                         <th scope="col">Правило обнаружения</th>
                         <th scope="col">Приоритет правила</th>
+                        <th scope="col">Risk Score</th>
                         <th scope="col">Сервер / объект</th>
                         <th scope="col">Событий</th>
                         <th scope="col">Статус</th>
@@ -280,6 +319,16 @@
                                 Не определён
                             </span>
                             {% endif %}
+                        </td>
+
+                        <td>
+                            {% set assessment = risk_scores[alert.id] %}
+                            <span class="risk-score {{ assessment.level }}">
+                                {% if assessment.known %}
+                                {{ assessment.score }}/100
+                                {% else %}—{% endif %}
+                            </span>
+                            <small>{{ assessment.label }}</small>
                         </td>
 
                         <td>
