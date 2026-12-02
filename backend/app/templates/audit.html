@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Журнал аудита{% endblock %}
+{% block page_title %}Журнал аудита{% endblock %}
+
+{% block content %}
+<div class="lab-page">
+
+    <section class="lab-heading">
+        <div>
+            <div class="lab-eyebrow">OPERATOR AUDIT LOG</div>
+            <h2>Аудит действий оператора</h2>
+            <p>Контроль административных и учебных операций в SIEM</p>
+        </div>
+        <span class="lab-badge lab-badge-training">
+            Только просмотр
+        </span>
+    </section>
+
+    <div class="lab-metrics">
+        {% for key, label, description, color in [
+            ("total", "Всего действий", "За всё время", "teal"),
+            ("success", "Успешные", "Выполненные операции", "green"),
+            ("denied", "Отклонённые", "Операции не разрешены", "yellow"),
+            ("error", "Ошибки", "Ошибки выполнения", "blue")
+        ] %}
+        <article class="lab-metric lab-{{ color }}">
+            <span>{{ label }}</span>
+            <strong>{{ stats[key] }}</strong>
+            <small>{{ description }}</small>
+        </article>
+        {% endfor %}
+    </div>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading">
+            <h3>Фильтры аудита</h3>
+            <p>Найдите необходимые действия оператора</p>
+        </div>
+
+        <form class="lab-form" action="/ui/audit" method="get">
+            <div>
+                <label for="audit-q">Поисковый запрос</label>
+                <input id="audit-q" name="q" type="search"
+                       maxlength="255" value="{{ q }}"
+                       placeholder="Оператор, действие, ID...">
+            </div>
+
+            <div>
+                <label for="audit-action">Действие</label>
+                <select id="audit-action" name="action">
+                    <option value="">Все действия</option>
+                    {% for key, label in actions.items() %}
+                    <option value="{{ key }}"
+                        {% if action_filter == key %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="audit-outcome">Результат</label>
+                <select id="audit-outcome" name="outcome">
+                    <option value="">Все результаты</option>
+                    {% for key, label in outcomes.items() %}
+                    <option value="{{ key }}"
+                        {% if outcome_filter == key %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div>
+                <label for="audit-period">Период</label>
+                <select id="audit-period" name="period">
+                    {% for key, label in [
+                        ("", "За всё время"),
+                        ("24h", "Последние 24 часа"),
+                        ("7d", "Последние 7 дней"),
+                        ("30d", "Последние 30 дней")
+                    ] %}
+                    <option value="{{ key }}"
+                        {% if period_filter == key %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="lab-form-actions">
+                <button class="lab-button" type="submit">
+                    Применить
+                </button>
+                <a class="lab-button lab-secondary" href="/ui/audit">
+                    Сбросить
+                </a>
+            </div>
+        </form>
+    </section>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading">
+            <h3>История действий</h3>
+            <p>Показано {{ first_item }}–{{ last_item }}
+                из {{ matched }} записей</p>
+        </div>
+
+        {% set detail_labels = {
+            "previous_status": "Предыдущий статус",
+            "new_status": "Новый статус",
+            "scenario_id": "Сценарий",
+            "rule_id": "Правило",
+            "passed": "Результат эксперимента",
+            "reason": "Причина"
+        } %}
+
+        {% set detail_values = {
+            "new": "Новое",
+            "in_progress": "В работе",
+            "closed": "Закрыто",
+            "invalid_credentials": "Неверные учётные данные",
+            "invalid_transition": "Недопустимый переход статуса",
+            "unknown_scenario": "Неизвестный сценарий"
+        } %}
+
+        {% if items %}
+        <div class="alerts-table-scroll">
+            <table class="alerts-table lab-table">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Пользователь</th>
+                        <th>Действие</th>
+                        <th>Результат</th>
+                        <th>Объект</th>
+                        <th>Детали</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td>
+                            {{ item.created_at.strftime("%d.%m.%Y") }}
+                            <small>
+                                {{ item.created_at.strftime("%H:%M:%S %z") }}
+                            </small>
+                        </td>
+                        <td>{{ item.actor }}</td>
+                        <td>
+                            <strong>{{ actions.get(item.action, item.action) }}</strong>
+                            <small>{{ item.action }}</small>
+                        </td>
+                        <td>
+                            <span class="lab-badge
+                                {% if item.outcome == 'success' %}lab-status-closed
+                                {% elif item.outcome == 'denied' %}lab-status-in_progress
+                                {% else %}lab-priority-critical{% endif %}">
+                                {{ outcomes.get(item.outcome, item.outcome) }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if item.target_id and item.outcome == "success" %}
+                                {% if item.target_type == "alert" %}
+                                <a href="/ui/alerts/{{ item.target_id }}">Инцидент</a>
+                                {% elif item.target_type == "lab_run" %}
+                                <a href="/ui/lab/runs/{{ item.target_id }}">Эксперимент</a>
+                                {% else %}
+                                {{ item.target_id }}
+                                {% endif %}
+                            {% else %}
+                            {{ item.target_id or "—" }}
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% for key, value in item.details.items() %}
+                                {% if key in detail_labels %}
+                                <div>
+                                    <small>{{ detail_labels[key] }}:</small>
+                                    {% if key == "passed" %}
+                                        {{ "PASS" if value else "FAIL" }}
+                                    {% elif value is string %}
+                                        {{ detail_values.get(value, value) }}
+                                    {% else %}
+                                        {{ value }}
+                                    {% endif %}
+                                </div>
+                                {% endif %}
+                            {% else %}
+                            —
+                            {% endfor %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <nav class="lab-pagination" aria-label="Страницы аудита">
+            {% if prev_url %}
+            <a class="lab-button lab-secondary" href="{{ prev_url }}">
+                ← Назад
+            </a>
+            {% endif %}
+
+            <span>Страница {{ page }} из {{ page_count }}</span>
+
+            {% if next_url %}
+            <a class="lab-button lab-secondary" href="{{ next_url }}">
+                Далее →
+            </a>
+            {% endif %}
+        </nav>
+
+        {% else %}
+        <div class="lab-empty">
+            <h4>Записи аудита не найдены</h4>
+            <p>Измените фильтры или выполните операцию в SIEM.</p>
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

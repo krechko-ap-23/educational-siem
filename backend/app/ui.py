@@ -27,6 +27,8 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
+from app.audit import AUDIT_ACTIONS, append_audit, write_audit
+from app.models import AuditLog
 from app.dashboard import build_dashboard
 from app.models import Agent, Alert, AlertStatusHistory, Event, Server, LabRun
 from app.lab_runner import SCENARIOS, save_scenario_run
@@ -431,7 +433,19 @@ async def login(request: Request):
         hashlib.scrypt, password, salt=salt, n=16384, r=8, p=1, dklen=32
     )
     if not secrets.compare_digest(digest, expected):
+        await run_in_threadpool(
+            write_audit,
+            action="auth.login",
+            actor="anonymous",
+            outcome="denied",
+            details={"reason": "invalid_credentials"},
+        )
         return login_page(failed=True)
+
+    await run_in_threadpool(
+        write_audit,
+        action="auth.login",
+    )
 
     now = monotonic()
     for token, expires_at in list(sessions.items()):
@@ -452,7 +466,10 @@ async def login(request: Request):
 def logout(request: Request):
     origin, _, _ = settings()
     require_origin(request, origin)
-    sessions.pop(request.cookies.get(COOKIE, ""), None)
+    token = request.cookies.get(COOKIE, "")
+    expires_at = sessions.pop(token, 0)
+    if expires_at > monotonic():
+        write_audit(action="auth.logout")
     response = RedirectResponse("/ui/login", status_code=303)
     response.delete_cookie(
         COOKIE, path="/", secure=True, httponly=True, samesite="strict"
@@ -485,6 +502,15 @@ def change_alert_status(
         actor="operator",
         closure_note=closure_note,
     ))
+    append_audit(
+        db,
+        action="incident.status",
+        target_id=alert_id,
+        details={
+            "previous_status": previous_status,
+            "new_status": new_status,
+        },
+    )
     db.commit()
 
 
@@ -527,6 +553,13 @@ async def incident_status(
     previous_status = fields.get("previous_status", [""])[0]
     new_status = fields.get("new_status", [""])[0]
     if STATUS_TRANSITIONS.get(previous_status) != new_status:
+        await run_in_threadpool(
+            write_audit,
+            action="incident.status",
+            outcome="denied",
+            target_id=alert_id,
+            details={"reason": "invalid_transition"},
+        )
         raise HTTPException(422, "Недопустимый переход статуса")
 
     closure_note = fields.get("closure_note", [""])[0].strip()
@@ -801,6 +834,16 @@ def commit_lab_run(db: Session, scenario_id: str) -> UUID:
     try:
         run = save_scenario_run(db, scenario_id)
         run_id = run.id
+        append_audit(
+            db,
+            action="lab.run",
+            target_id=run.id,
+            details={
+                "scenario_id": run.scenario_id,
+                "rule_id": run.rule_id,
+                "passed": run.passed,
+            },
+        )
         db.commit()
         return run_id
     except Exception:
@@ -860,6 +903,12 @@ async def lab_run_submit(
     scenario_id = fields["scenario_id"][0]
 
     if scenario_id not in SCENARIOS:
+        await run_in_threadpool(
+            write_audit,
+            action="lab.run",
+            outcome="denied",
+            details={"reason": "unknown_scenario"},
+        )
         raise HTTPException(422, "Неизвестный сценарий")
 
     run_id = await run_in_threadpool(
@@ -1642,3 +1691,180 @@ def incident_explain(alert_id: UUID, request: Request):
 
     finally:
         AI_GENERATION_LOCK.release()
+
+
+AUDIT_PAGE_SIZE = 25
+
+AUDIT_LABELS = {
+    "auth.login": "Вход в систему",
+    "auth.logout": "Выход из системы",
+    "incident.status": "Изменение статуса инцидента",
+    "lab.run": "Запуск эксперимента",
+}
+
+AUDIT_OUTCOME_LABELS = {
+    "success": "Успешно",
+    "denied": "Отклонено",
+    "error": "Ошибка",
+}
+
+AUDIT_PERIODS = {
+    "24h": timedelta(hours=24),
+    "7d": timedelta(days=7),
+    "30d": timedelta(days=30),
+}
+
+
+@router.get("/audit")
+def audit_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    q: Annotated[str, Query(max_length=255)] = "",
+    action: Annotated[str, Query(max_length=100)] = "",
+    outcome: Annotated[str, Query(max_length=16)] = "",
+    period: Annotated[str, Query(max_length=16)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+):
+    settings()
+
+    token = request.cookies.get(COOKIE, "")
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse(
+            "/ui/login", status_code=303
+        )
+
+    if action and action not in AUDIT_ACTIONS:
+        raise HTTPException(422, "Неизвестное действие")
+
+    if outcome and outcome not in AUDIT_OUTCOME_LABELS:
+        raise HTTPException(422, "Неизвестный результат")
+
+    if period and period not in AUDIT_PERIODS:
+        raise HTTPException(422, "Неизвестный период")
+
+    q = q.strip()
+
+    if "\x00" in q:
+        raise HTTPException(422, "Некорректный запрос")
+
+    stats = {
+        "total": 0,
+        "success": 0,
+        "denied": 0,
+        "error": 0,
+    }
+
+    groups = db.execute(
+        select(AuditLog.outcome, func.count())
+        .group_by(AuditLog.outcome)
+    ).all()
+
+    for item_outcome, count in groups:
+        stats["total"] += count
+        if item_outcome in AUDIT_OUTCOME_LABELS:
+            stats[item_outcome] = count
+
+    conditions = []
+
+    if action:
+        conditions.append(AuditLog.action == action)
+
+    if outcome:
+        conditions.append(AuditLog.outcome == outcome)
+
+    if period:
+        since = datetime.now(timezone.utc) - AUDIT_PERIODS[period]
+        conditions.append(AuditLog.created_at >= since)
+
+    if q:
+        matching_actions = [
+            key for key in AUDIT_ACTIONS
+            if q.casefold() in
+            AUDIT_LABELS.get(key, key).casefold()
+        ]
+
+        conditions.append(or_(
+            AuditLog.actor.icontains(q, autoescape=True),
+            AuditLog.action.icontains(q, autoescape=True),
+            AuditLog.target_id.icontains(q, autoescape=True),
+            AuditLog.details["scenario_id"].astext.icontains(
+                q, autoescape=True
+            ),
+            AuditLog.details["rule_id"].astext.icontains(
+                q, autoescape=True
+            ),
+            AuditLog.action.in_(matching_actions),
+        ))
+
+    matched = db.scalar(
+        select(func.count())
+        .select_from(AuditLog)
+        .where(*conditions)
+    ) or 0
+
+    page_count = max(
+        1, (matched + AUDIT_PAGE_SIZE - 1) // AUDIT_PAGE_SIZE
+    )
+
+    page = min(page, page_count)
+    offset = (page - 1) * AUDIT_PAGE_SIZE
+
+    items = db.scalars(
+        select(AuditLog)
+        .where(*conditions)
+        .order_by(
+            AuditLog.created_at.desc(),
+            AuditLog.id.desc(),
+        )
+        .offset(offset)
+        .limit(AUDIT_PAGE_SIZE)
+    ).all()
+
+    def audit_url(number):
+        params = {
+            key: value
+            for key, value in {
+                "q": q,
+                "action": action,
+                "outcome": outcome,
+                "period": period,
+            }.items()
+            if value
+        }
+
+        if number > 1:
+            params["page"] = number
+
+        return "/ui/audit" + (
+            "?" + urlencode(params) if params else ""
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="audit.html",
+        context={
+            "active_page": "audit",
+            "items": items,
+            "stats": stats,
+            "actions": {
+                key: AUDIT_LABELS.get(key, key)
+                for key in AUDIT_ACTIONS
+            },
+            "outcomes": AUDIT_OUTCOME_LABELS,
+            "q": q,
+            "action_filter": action,
+            "outcome_filter": outcome,
+            "period_filter": period,
+            "matched": matched,
+            "first_item": offset + 1 if matched else 0,
+            "last_item": offset + len(items),
+            "page": page,
+            "page_count": page_count,
+            "prev_url": audit_url(page - 1) if page > 1 else None,
+            "next_url": (
+                audit_url(page + 1)
+                if page < page_count else None
+            ),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
