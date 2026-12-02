@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Результат эксперимента{% endblock %}
+{% block page_title %}Результат эксперимента{% endblock %}
+
+{% block content %}
+<div class="lab-page">
+
+    <section class="lab-heading">
+        <div>
+            <div class="lab-eyebrow">DETECTION RULE TEST</div>
+            <h2>{{ run.title }}</h2>
+            <p>{{ run.rule_id }} · {{ run.created_at.isoformat() }}</p>
+        </div>
+        <span class="lab-badge {{ 'lab-status-closed' if run.passed else 'lab-priority-high' }}">
+            {{ "PASS — тест пройден" if run.passed else "FAIL — обнаружено расхождение" }}
+        </span>
+    </section>
+
+    <div class="lab-metrics">
+        {% for label, value, description in [
+            ("Тестовые события", run.event_count, "Входной набор"),
+            ("Ожидалось", run.expected_windows, "Количество срабатываний"),
+            ("Получено", run.actual_windows, "Найденные окна"),
+            ("Результат", "PASS" if run.passed else "FAIL", "Сравнение результатов")
+        ] %}
+        <article class="lab-metric lab-teal">
+            <span>{{ label }}</span>
+            <strong>{{ value }}</strong>
+            <small>{{ description }}</small>
+        </article>
+        {% endfor %}
+    </div>
+
+    <section class="lab-panel">
+        <h3>Заключение</h3>
+        {% if run.passed %}
+        <p>Фактический результат соответствует ожидаемому.</p>
+        {% else %}
+        <p>Фактический результат отличается от ожидаемого.
+           Необходимо проверить логику обнаружения.</p>
+        {% endif %}
+        <p>Эксперимент выполнен на синтетических данных.
+           Рабочие оповещения не создавались.</p>
+        <p>Оператор: {{ run.actor }}</p>
+    </section>
+
+    <section class="lab-panel">
+        <h3>Входные события</h3>
+        <div class="alerts-table-scroll">
+            <table class="alerts-table lab-table">
+                <thead>
+                    <tr>
+                        <th>Номер</th>
+                        <th>Время события</th>
+                        <th>IP-адрес</th>
+                        <th>Тип события</th>
+                        <th>ID события</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for event in run.details.events %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>{{ event.occurred_at }}</td>
+                        <td>{{ event.payload.src_ip }}</td>
+                        <td>{{ event.payload.event_type }}</td>
+                        <td><code>{{ event.id }}</code></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="lab-panel">
+        <h3>Найденные окна корреляции</h3>
+
+        {% for window in run.details.windows %}
+        <article class="lab-scenario">
+            <h4>Окно №{{ loop.index }}</h4>
+            <p>IP: {{ window.src_ip }}</p>
+            <p>Начало: {{ window.window_start }}</p>
+            <p>Конец: {{ window.window_end }}</p>
+            <p>Связанных событий: {{ window.event_count }}</p>
+
+            <details>
+                <summary>Идентификаторы доказательств</summary>
+                <ul>
+                    {% for evidence_id in window.evidence_ids %}
+                    <li><code>{{ evidence_id }}</code></li>
+                    {% endfor %}
+                </ul>
+            </details>
+        </article>
+        {% else %}
+        <p>Подходящие окна корреляции не найдены.</p>
+        {% endfor %}
+    </section>
+
+    <section class="lab-panel">
+        <details>
+            <summary>Результат эксперимента в формате JSON</summary>
+            <pre>{{ run.details | tojson(indent=2) }}</pre>
+        </details>
+    </section>
+
+    <div class="lab-section-row">
+        <a class="lab-button lab-secondary" href="/ui/lab">
+            ← В лабораторию
+        </a>
+        <a class="lab-button lab-secondary" href="/ui/lab/runs">
+            История экспериментов
+        </a>
+    </div>
+</div>
+{% endblock %}

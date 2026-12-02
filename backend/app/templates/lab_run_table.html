@@ -1,0 +1,42 @@
+{% if runs %}
+<div class="alerts-table-scroll">
+    <table class="alerts-table lab-table">
+        <thead>
+            <tr>
+                <th scope="col">Время запуска</th>
+                <th scope="col">Эксперимент</th>
+                <th scope="col">Событий</th>
+                <th scope="col">Ожидалось</th>
+                <th scope="col">Получено</th>
+                <th scope="col">Результат</th>
+                <th scope="col">Детали</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for run in runs %}
+            <tr>
+                <td>{{ run.created_at.strftime("%d.%m.%Y %H:%M:%S %z") }}</td>
+                <td>
+                    <strong>{{ run.title }}</strong>
+                    <small>{{ run.rule_id }}</small>
+                </td>
+                <td>{{ run.event_count }}</td>
+                <td>{{ run.expected_windows }}</td>
+                <td>{{ run.actual_windows }}</td>
+                <td>
+                    <span class="lab-badge {{ 'lab-status-closed' if run.passed else 'lab-priority-high' }}">
+                        {{ "PASS" if run.passed else "FAIL" }}
+                    </span>
+                </td>
+                <td>
+                    <a class="lab-button lab-secondary"
+                       href="/ui/lab/runs/{{ run.id }}">Открыть</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p class="lab-empty">Эксперименты пока не запускались.</p>
+{% endif %}

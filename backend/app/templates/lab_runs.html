@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}История экспериментов{% endblock %}
+{% block page_title %}История экспериментов{% endblock %}
+
+{% block content %}
+<div class="lab-page">
+    <section class="lab-panel">
+        <div class="lab-section-heading lab-section-row">
+            <div>
+                <h3>История проверки правил</h3>
+                <p>Всего экспериментов: {{ total }}</p>
+            </div>
+            <a class="lab-button lab-secondary" href="/ui/lab">
+                Вернуться в лабораторию
+            </a>
+        </div>
+
+        {% include "lab_run_table.html" %}
+
+        <nav class="lab-pagination" aria-label="Страницы экспериментов">
+            {% if page > 1 %}
+            <a class="lab-button lab-secondary"
+               href="/ui/lab/runs?page={{ page - 1 }}">← Назад</a>
+            {% endif %}
+
+            <span>Страница {{ page }} из {{ page_count }}</span>
+
+            {% if page < page_count %}
+            <a class="lab-button lab-secondary"
+               href="/ui/lab/runs?page={{ page + 1 }}">Далее →</a>
+            {% endif %}
+        </nav>
+    </section>
+</div>
+{% endblock %}

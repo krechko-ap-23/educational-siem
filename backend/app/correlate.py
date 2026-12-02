@@ -11,15 +11,17 @@ from app.models import Alert
 
 RULE_ID = "ssh_failed_login_v1"
 
-FIND_WINDOWS = text("""
-WITH failures AS (
+def _window_query(input_sql: str):
+    return text("""
+WITH input_events AS (
+""" + input_sql + """
+), failures AS (
     SELECT
         e.id,
-        a.server_id,
+        e.server_id,
         e.occurred_at,
         e.payload->>'src_ip' AS src_ip
-    FROM events AS e
-    JOIN agents AS a ON a.id = e.agent_id
+    FROM input_events AS e
     WHERE e.source = 'linux.journald'
       AND e.payload->>'event_type' = 'authentication_failure'
       AND e.payload->>'service' = 'ssh'
@@ -45,6 +47,25 @@ JOIN failures AS related
 GROUP BY anchor.id, anchor.server_id, anchor.src_ip, anchor.occurred_at
 HAVING count(*) >= 5
 ORDER BY window_end, anchor.id
+""")
+
+
+FIND_WINDOWS = _window_query("""
+    SELECT e.id, a.server_id, e.occurred_at, e.source, e.payload
+    FROM events AS e
+    JOIN agents AS a ON a.id = e.agent_id
+""")
+
+
+FIND_FIXTURE_WINDOWS = _window_query("""
+    SELECT id, server_id, occurred_at, source, payload
+    FROM jsonb_to_recordset(CAST(:events AS jsonb)) AS fixture(
+        id uuid,
+        server_id uuid,
+        occurred_at timestamptz,
+        source text,
+        payload jsonb
+    )
 """)
 
 

@@ -28,7 +28,8 @@ from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.dashboard import build_dashboard
-from app.models import Agent, Alert, AlertStatusHistory, Event, Server
+from app.models import Agent, Alert, AlertStatusHistory, Event, Server, LabRun
+from app.lab_runner import SCENARIOS, save_scenario_run
 
 router = APIRouter(prefix="/ui", include_in_schema=False)
 COOKIE = "__Host-siem-session"
@@ -752,6 +753,13 @@ def lab_page(
             "statuses": statuses,
             "stats": stats,
             "scenarios": scenarios,
+            "experiment_scenarios": list(SCENARIOS.values()),
+            "lab_csrf": lab_run_csrf(token),
+            "recent_runs": db.scalars(
+                select(LabRun)
+                .order_by(LabRun.created_at.desc(), LabRun.id.desc())
+                .limit(10)
+            ).all(),
             "catalog": catalog,
             "q": q,
             "status_filter": status,
@@ -772,6 +780,165 @@ def lab_page(
                 lab_url(page + 1)
                 if page < page_count else None
             ),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+
+LAB_RUNS_PAGE_SIZE = 20
+
+
+def lab_run_csrf(session_token: str) -> str:
+    return hmac.digest(
+        session_token.encode("utf-8"),
+        b"lab-run",
+        "sha256",
+    ).hex()
+
+
+def commit_lab_run(db: Session, scenario_id: str) -> UUID:
+    try:
+        run = save_scenario_run(db, scenario_id)
+        run_id = run.id
+        db.commit()
+        return run_id
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/lab/run")
+async def lab_run_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    require_origin(request, origin)
+
+    content_type = request.headers.get(
+        "content-type", ""
+    ).split(";", 1)[0].strip().lower()
+
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+
+    body = bytearray()
+
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 1024:
+            raise HTTPException(413)
+        body.extend(chunk)
+
+    try:
+        fields = parse_qs(
+            body.decode("utf-8"),
+            max_num_fields=2,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise HTTPException(400) from None
+
+    if (
+        set(fields) != {"scenario_id", "csrf_token"}
+        or any(len(values) != 1 for values in fields.values())
+    ):
+        raise HTTPException(400)
+
+    if not hmac.compare_digest(
+        fields["csrf_token"][0].encode("utf-8"),
+        lab_run_csrf(token).encode("ascii"),
+    ):
+        raise HTTPException(403, "Запрос отклонён")
+
+    scenario_id = fields["scenario_id"][0]
+
+    if scenario_id not in SCENARIOS:
+        raise HTTPException(422, "Неизвестный сценарий")
+
+    run_id = await run_in_threadpool(
+        commit_lab_run, db, scenario_id
+    )
+
+    return RedirectResponse(
+        f"/ui/lab/runs/{run_id}",
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/lab/runs")
+def lab_run_history(
+    request: Request,
+    db: Session = Depends(get_db),
+    page: Annotated[int, Query(ge=1)] = 1,
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    total = db.scalar(
+        select(func.count()).select_from(LabRun)
+    ) or 0
+
+    page_count = max(
+        1, (total + LAB_RUNS_PAGE_SIZE - 1) // LAB_RUNS_PAGE_SIZE
+    )
+
+    page = min(page, page_count)
+
+    runs = db.scalars(
+        select(LabRun)
+        .order_by(LabRun.created_at.desc(), LabRun.id.desc())
+        .offset((page - 1) * LAB_RUNS_PAGE_SIZE)
+        .limit(LAB_RUNS_PAGE_SIZE)
+    ).all()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="lab_runs.html",
+        context={
+            "active_page": "lab",
+            "runs": runs,
+            "total": total,
+            "page": page,
+            "page_count": page_count,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/lab/runs/{run_id}")
+def lab_run_detail(
+    run_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    run = db.get(LabRun, run_id)
+
+    if run is None:
+        raise HTTPException(404, "Эксперимент не найден")
+
+    return templates.TemplateResponse(
+        request=request,
+        name="lab_run.html",
+        context={
+            "active_page": "lab",
+            "run": run,
         },
         headers={"Cache-Control": "no-store"},
     )

@@ -191,3 +191,35 @@ class AlertStatusHistory(Base):
     changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.clock_timestamp()
     )
+
+
+class LabRun(Base):
+    __tablename__ = "lab_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "event_count >= 0 AND expected_windows >= 0 "
+            "AND actual_windows >= 0",
+            name="ck_lab_runs_counts",
+        ),
+        Index("ix_lab_runs_created_at", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True, default=uuid4
+    )
+    scenario_id: Mapped[str] = mapped_column(String(100))
+    rule_id: Mapped[str] = mapped_column(String(100))
+    title: Mapped[str] = mapped_column(String(255))
+    actor: Mapped[str] = mapped_column(String(100))
+    event_count: Mapped[int] = mapped_column()
+    expected_windows: Mapped[int] = mapped_column()
+    actual_windows: Mapped[int] = mapped_column()
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+
+    @property
+    def passed(self) -> bool:
+        return self.expected_windows == self.actual_windows

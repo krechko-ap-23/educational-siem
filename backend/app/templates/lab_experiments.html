@@ -1,0 +1,59 @@
+<section class="lab-panel" id="lab-experiments">
+    <div class="lab-section-heading">
+        <h3>Тестирование правил обнаружения</h3>
+        <p>Проверка фактической логики корреляции на изолированных данных</p>
+    </div>
+
+    <div class="lab-notice">
+        <strong>Безопасный режим эксперимента</strong>
+        <p>Результаты сохраняются отдельно от рабочих событий
+           и оповещений SIEM. Проверяется правило
+           ssh_failed_login_v1: пять отказов за 120 секунд.</p>
+    </div>
+
+    <div class="lab-scenarios">
+        {% for scenario in experiment_scenarios %}
+        <article class="lab-scenario">
+            <div class="lab-section-row">
+                <span class="lab-eyebrow">RULE TEST</span>
+                <span class="lab-badge">
+                    {{ "Положительный" if scenario.expected_windows else "Отрицательный" }}
+                </span>
+            </div>
+
+            <h4>{{ scenario.title }}</h4>
+            <code class="lab-rule-id">{{ scenario.id }}</code>
+
+            <div class="lab-condition">
+                <p>Тестовых событий: {{ scenario.offsets | length }}</p>
+                <p>Ожидаемых срабатываний: {{ scenario.expected_windows }}</p>
+            </div>
+
+            <form method="post" action="/ui/lab/run">
+                <input type="hidden" name="scenario_id"
+                       value="{{ scenario.id }}">
+                <input type="hidden" name="csrf_token"
+                       value="{{ lab_csrf }}">
+                <button class="lab-button" type="submit">
+                    Запустить эксперимент
+                </button>
+            </form>
+        </article>
+        {% endfor %}
+    </div>
+</section>
+
+<section class="lab-panel">
+    <div class="lab-section-heading lab-section-row">
+        <div>
+            <h3>Последние эксперименты</h3>
+            <p>До 10 последних результатов проверки правил</p>
+        </div>
+        <a class="lab-button lab-secondary" href="/ui/lab/runs">
+            Вся история
+        </a>
+    </div>
+
+    {% set runs = recent_runs %}
+    {% include "lab_run_table.html" %}
+</section>
