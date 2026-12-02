@@ -75,6 +75,10 @@ from app.agent_management import (
 )
 
 from app.models import Agent, Alert, AlertStatusHistory, Event, Server, LabRun
+from app.external_lab import (
+    list_external_runs,
+    save_external_run,
+)
 from app.lab_runner import SCENARIOS, save_scenario_run
 
 router = APIRouter(prefix="/ui", include_in_schema=False)
@@ -1034,6 +1038,164 @@ async def lab_run_submit(
 
     return RedirectResponse(
         f"/ui/lab/runs/{run_id}",
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def external_lab_csrf(token: str) -> str:
+    return hmac.digest(
+        token.encode("utf-8"),
+        b"external-lab-check",
+        "sha256",
+    ).hex()
+
+
+@router.get("/lab/external")
+def external_lab_page(
+    request: Request,
+    db: Session = Depends(get_db),
+    page: Annotated[int, Query(ge=1)] = 1,
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    result = list_external_runs(db, page=page)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="lab_external.html",
+        context={
+            "active_page": "lab",
+            "csrf_token": external_lab_csrf(token),
+            **result,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def commit_external_lab(db, agent_id, run_id, scenario_id):
+    try:
+        run = save_external_run(
+            db,
+            agent_id,
+            run_id,
+            scenario_id,
+            actor="operator",
+        )
+
+        result_id = run.id
+
+        append_audit(
+            db,
+            action="lab.run",
+            target_id=run.id,
+            details={
+                "scenario_id": run.scenario_id,
+                "rule_id": run.rule_id,
+                "passed": run.passed,
+            },
+        )
+
+        db.commit()
+
+        return result_id
+
+    except Exception:
+        db.rollback()
+        raise
+
+
+@router.post("/lab/external/check")
+async def external_lab_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    require_origin(request, origin)
+
+    content_type = request.headers.get(
+        "content-type", ""
+    ).split(";", 1)[0].strip().lower()
+
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+
+    body = bytearray()
+
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 2048:
+            raise HTTPException(413)
+
+        body.extend(chunk)
+
+    try:
+        fields = parse_qs(
+            body.decode("utf-8"),
+            max_num_fields=4,
+            keep_blank_values=True,
+            strict_parsing=True,
+        )
+    except ValueError:
+        raise HTTPException(400) from None
+
+    if (
+        set(fields) != {
+            "agent_id",
+            "run_id",
+            "scenario_id",
+            "csrf_token",
+        }
+        or any(len(values) != 1 for values in fields.values())
+    ):
+        raise HTTPException(400)
+
+    if not hmac.compare_digest(
+        fields["csrf_token"][0].encode("utf-8"),
+        external_lab_csrf(token).encode("ascii"),
+    ):
+        raise HTTPException(403, "Запрос отклонён")
+
+    try:
+        agent_id = UUID(fields["agent_id"][0])
+        run_id = UUID(fields["run_id"][0])
+    except ValueError:
+        raise HTTPException(422, "Некорректный идентификатор") from None
+
+    scenario_id = fields["scenario_id"][0]
+
+    try:
+        result_id = await run_in_threadpool(
+            commit_external_lab,
+            db,
+            agent_id,
+            run_id,
+            scenario_id,
+        )
+
+    except ValueError:
+        await run_in_threadpool(
+            write_audit,
+            action="lab.run",
+            outcome="denied",
+            details={"reason": "invalid_external_run"},
+        )
+
+        raise HTTPException(
+            422,
+            "Эксперимент не найден или набор событий неполный",
+        ) from None
+
+    return RedirectResponse(
+        f"/ui/lab/runs/{result_id}",
         status_code=303,
         headers={"Cache-Control": "no-store"},
     )

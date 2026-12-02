@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% block title %}Внешние эксперименты{% endblock %}
+{% block page_title %}Внешние эксперименты{% endblock %}
+
+{% block content %}
+<div class="lab-page">
+
+    <section class="lab-heading">
+        <div>
+            <div class="lab-eyebrow">
+                EXTERNAL TRAINING SOURCE
+            </div>
+            <h2>Внешние эксперименты</h2>
+            <p>
+                Проверка учебных событий, полученных
+                от генератора Kali Linux.
+            </p>
+        </div>
+
+        <a href="/ui/lab"
+           class="lab-button lab-secondary">
+            Вернуться в лабораторию
+        </a>
+    </section>
+
+    <section class="lab-panel">
+        <div class="lab-notice">
+            <strong>Безопасный режим</strong>
+            <p>
+                Проверяются только синтетические события
+                зарегистрированного учебного агента.
+                Рабочие оповещения не создаются.
+            </p>
+        </div>
+    </section>
+
+    <section class="lab-panel">
+        <div class="lab-section-heading lab-section-row">
+            <div>
+                <h3>Полученные эксперименты</h3>
+                <p>Всего: {{ total }}</p>
+            </div>
+
+            <a href="/ui/lab/external"
+               class="lab-button lab-secondary">
+                Обновить
+            </a>
+        </div>
+
+        {% if items %}
+        <div class="explorer-table-scroll">
+            <table class="alerts-table lab-table">
+                <thead>
+                    <tr>
+                        <th>Получено</th>
+                        <th>Сценарий</th>
+                        <th>Событий</th>
+                        <th>Ожидалось</th>
+                        <th>Получено срабатываний</th>
+                        <th>Состояние</th>
+                        <th>Действие</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td>
+                            {{ item.last_received.strftime("%d.%m.%Y") }}
+                            <small>
+                                {{ item.last_received.strftime("%H:%M:%S %z") }}
+                            </small>
+                        </td>
+
+                        <td>
+                            <strong>{{ item.title }}</strong>
+                            <small>{{ item.rule_id }}</small>
+                            <small>{{ item.source }}</small>
+                        </td>
+
+                        <td>
+                            {{ item.received }}/{{ item.expected_events }}
+                        </td>
+
+                        <td>{{ item.expected_windows }}</td>
+
+                        <td>
+                            {% if item.result %}
+                                {{ item.result.actual_windows }}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {% if not item.ready %}
+
+                                <span class="lab-badge lab-priority-critical">
+                                    Неполный или избыточный набор
+                                </span>
+
+                            {% elif item.result %}
+
+                                {% if item.result.passed %}
+                                <span class="lab-badge lab-status-closed">
+                                    PASS
+                                </span>
+                                {% else %}
+                                <span class="lab-badge lab-priority-critical">
+                                    FAIL
+                                </span>
+                                {% endif %}
+
+                            {% else %}
+
+                                <span class="lab-badge lab-status-new">
+                                    Ожидает проверки
+                                </span>
+
+                            {% endif %}
+                        </td>
+
+                        <td>
+                            {% if item.result %}
+                                <a class="lab-button lab-secondary"
+                                   href="/ui/lab/runs/{{ item.result.id }}">
+                                    Открыть
+                                </a>
+
+                            {% elif item.ready %}
+                                <form method="post"
+                                      action="/ui/lab/external/check">
+
+                                    <input type="hidden"
+                                           name="agent_id"
+                                           value="{{ item.agent_id }}">
+
+                                    <input type="hidden"
+                                           name="run_id"
+                                           value="{{ item.run_id }}">
+
+                                    <input type="hidden"
+                                           name="scenario_id"
+                                           value="{{ item.scenario_id }}">
+
+                                    <input type="hidden"
+                                           name="csrf_token"
+                                           value="{{ csrf_token }}">
+
+                                    <button type="submit"
+                                            class="lab-button lab-primary">
+                                        Проверить
+                                    </button>
+                                </form>
+
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <nav class="lab-pagination">
+            {% if page > 1 %}
+                <a class="lab-button lab-secondary"
+                   href="/ui/lab/external?page={{ page - 1 }}">
+                    ← Назад
+                </a>
+            {% endif %}
+
+            <span>Страница {{ page }} из {{ page_count }}</span>
+
+            {% if page < page_count %}
+                <a class="lab-button lab-secondary"
+                   href="/ui/lab/external?page={{ page + 1 }}">
+                    Далее →
+                </a>
+            {% endif %}
+        </nav>
+
+        {% else %}
+        <div class="lab-empty">
+            <h4>Внешних экспериментов пока нет</h4>
+            <p>
+                Запустите учебный сценарий в генераторе Kali Linux,
+                затем обновите страницу.
+            </p>
+        </div>
+        {% endif %}
+
+    </section>
+</div>
+{% endblock %}

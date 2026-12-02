@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
@@ -16,6 +17,16 @@ from app.ssh_sequence_correlate import (
 )
 from app.windows_security_correlate import matching_rules
 from app.models import LabRun
+from app.lab_more_scenarios import extra_scenarios
+from app.lab_all_scenarios import (
+    all_extra_scenarios,
+    prepare_fixture_payload,
+)
+from app.lab_python import (
+    PYTHON_RULES,
+    evaluate_python_scenario,
+)
+from app.lab_sql import SQL_RULES, evaluate_sql_scenario
 
 
 WINDOWS_RULE = "windows_user_created_v1"
@@ -34,6 +45,7 @@ class Scenario:
     method: str = "threshold"
     source: str = "linux.journald"
     values: tuple = ()
+    payloads: tuple = ()
 
 
 SCENARIOS = {
@@ -106,6 +118,10 @@ SCENARIOS = {
 }
 
 
+SCENARIOS.update(extra_scenarios(Scenario))
+SCENARIOS.update(all_extra_scenarios(Scenario))
+
+
 def build_fixture(scenario):
     start = datetime(2026, 1, 1, tzinfo=timezone.utc)
     server_id = str(uuid4())
@@ -117,7 +133,10 @@ def build_fixture(scenario):
     ):
         occurred = (start + timedelta(seconds=offset)).isoformat()
 
-        if scenario.rule_id == WINDOWS_RULE:
+        if scenario.payloads:
+            payload = deepcopy(scenario.payloads[index])
+
+        elif scenario.rule_id == WINDOWS_RULE:
             payload = {
                 "event_id": scenario.values[index],
                 "record_id": index + 1,
@@ -157,6 +176,14 @@ def build_fixture(scenario):
                 "username": "lab-user",
             }
 
+        payload = prepare_fixture_payload(
+            scenario.source,
+            payload,
+            occurred,
+            agent_id,
+            index,
+        )
+
         events.append({
             "id": str(uuid4()),
             "agent_id": agent_id,
@@ -186,11 +213,26 @@ def serialize_window(row, evidence_ids=None):
 
 def run_scenario(db, scenario_id):
     scenario = SCENARIOS[scenario_id]
-    events = build_fixture(scenario)
+    return evaluate_scenario(
+        db, scenario, build_fixture(scenario)
+    )
+
+
+def evaluate_scenario(db, scenario, events):
     params = {"events": json.dumps(events)}
     windows = []
 
-    if scenario.rule_id == WINDOWS_RULE:
+    if scenario.rule_id in PYTHON_RULES:
+        windows = evaluate_python_scenario(
+            scenario.rule_id, events
+        )
+
+    elif scenario.rule_id in SQL_RULES:
+        windows = evaluate_sql_scenario(
+            db, scenario.rule_id, events
+        )
+
+    elif scenario.rule_id == WINDOWS_RULE:
         for event in events:
             matched = matching_rules(
                 event["source"], event["payload"]
