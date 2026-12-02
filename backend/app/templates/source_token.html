@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+
+{% block title %}Токен агента{% endblock %}
+{% block page_title %}Токен подключения{% endblock %}
+
+{% block content %}
+<div class="agent-management">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">AGENT CREDENTIALS</div>
+            <h2>Токен успешно выпущен</h2>
+            <p>Агент: {{ agent_id }}</p>
+        </div>
+    </section>
+
+    <section class="dash-panel">
+        <div class="agent-form">
+
+            <div class="source-monitoring-note">
+                <strong>Сохраните токен сейчас</strong>
+                <p>Он не отображается повторно в карточке агента.
+                    Не передавайте токен посторонним
+                    и не публикуйте его в Git.</p>
+            </div>
+
+            <label for="issued-token">Индивидуальный токен</label>
+            <textarea id="issued-token"
+                      readonly spellcheck="false"
+                      autocomplete="off"
+                      rows="3">{{ issued_token }}</textarea>
+
+            <a class="explorer-primary"
+               href="/ui/sources/agents/{{ agent_id }}">
+                Вернуться к карточке агента
+            </a>
+
+        </div>
+    </section>
+
+</div>
+{% endblock %}

@@ -37,6 +37,17 @@ from app.database import get_db
 from app.audit import AUDIT_ACTIONS, append_audit, write_audit
 from app.models import AuditLog
 from app.dashboard import build_dashboard
+from pydantic import ValidationError
+from app.schemas import ServerCreate, AgentCreate
+from app.routes import commit as commit_source_db
+from app.agent_management import (
+    register_server,
+    register_agent,
+    set_agent_state,
+    rotate_agent_token,
+    get_agent_for_update,
+)
+
 from app.models import Agent, Alert, AlertStatusHistory, Event, Server, LabRun
 from app.lab_runner import SCENARIOS, save_scenario_run
 
@@ -1726,6 +1737,10 @@ def incident_explain(alert_id: UUID, request: Request):
 AUDIT_PAGE_SIZE = 25
 
 AUDIT_LABELS = {
+    "server.register": "Регистрация сервера",
+    "agent.register": "Регистрация агента",
+    "agent.state": "Изменение состояния агента",
+    "agent.token": "Выпуск токена агента",
     "rule.parameters": "Изменение параметров правила",
     "rule.state": "Изменение активности правила",
     "auth.login": "Вход в систему",
@@ -2113,4 +2128,379 @@ async def rule_parameters_submit(
         "/ui/rules?" + urlencode({"q": rule_id}),
         status_code=303,
         headers={"Cache-Control": "no-store"},
+    )
+
+
+def source_form_csrf(token: str, purpose: str) -> str:
+    return hmac.new(
+        token.encode("utf-8"),
+        ("source:" + purpose).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def source_token_revision(
+    session_token: str,
+    agent_id: UUID,
+    token_hash: str | None,
+) -> str:
+    return source_form_csrf(
+        session_token,
+        f"revision:{agent_id}:{token_hash or 'none'}",
+    )
+
+
+async def read_source_form(
+    request: Request,
+    purpose: str,
+    field_names: set[str],
+):
+    origin, _, _ = settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        raise HTTPException(401, "Войдите в интерфейс")
+
+    require_origin(request, origin)
+
+    content_type = request.headers.get(
+        "content-type", ""
+    ).split(";", 1)[0].strip().lower()
+
+    if content_type != "application/x-www-form-urlencoded":
+        raise HTTPException(415)
+
+    body = bytearray()
+
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 8192:
+            raise HTTPException(413)
+        body.extend(chunk)
+
+    expected = field_names | {"csrf_token"}
+
+    try:
+        fields = parse_qs(
+            body.decode("utf-8"),
+            keep_blank_values=True,
+            strict_parsing=True,
+            max_num_fields=len(expected),
+            errors="strict",
+        )
+    except ValueError:
+        raise HTTPException(400) from None
+
+    if (
+        set(fields) != expected
+        or any(len(values) != 1 for values in fields.values())
+    ):
+        raise HTTPException(400)
+
+    if not hmac.compare_digest(
+        fields["csrf_token"][0].encode("utf-8"),
+        source_form_csrf(token, purpose).encode("ascii"),
+    ):
+        raise HTTPException(403, "Запрос отклонён")
+
+    return token, {
+        name: fields[name][0]
+        for name in field_names
+    }
+
+
+def save_source_registration(db, factory, body):
+    record = factory(db, body)
+    record_id = record.id
+    commit_source_db(db)
+    return record_id
+
+
+def save_source_state(db, agent_id, enabled):
+    set_agent_state(db, agent_id, enabled)
+    commit_source_db(db)
+
+
+def issue_source_token(
+    db,
+    agent_id,
+    session_token,
+    revision,
+):
+    agent = get_agent_for_update(db, agent_id)
+
+    expected = source_token_revision(
+        session_token,
+        agent_id,
+        agent.token_hash,
+    )
+
+    if not hmac.compare_digest(
+        revision.encode("utf-8"),
+        expected.encode("ascii"),
+    ):
+        raise HTTPException(
+            409,
+            "Токен уже изменён. Откройте карточку агента заново.",
+        )
+
+    token = rotate_agent_token(db, agent_id)
+    commit_source_db(db)
+
+    return token
+
+
+@router.get("/sources/manage")
+def source_management_page(
+    request: Request,
+    server_id: UUID | None = None,
+    db: Session = Depends(get_db),
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    servers = db.execute(
+        select(Server.id, Server.hostname, Server.ip_address)
+        .order_by(Server.hostname)
+    ).all()
+
+    return templates.TemplateResponse(
+        request=request,
+        name="source_management.html",
+        context={
+            "active_page": "sources",
+            "servers": servers,
+            "selected_server_id": server_id,
+            "server_csrf": source_form_csrf(
+                token, "register-server"
+            ),
+            "agent_csrf": source_form_csrf(
+                token, "register-agent"
+            ),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def source_registration_error(
+    request, message, status_code=422
+):
+    return templates.TemplateResponse(
+        request=request,
+        name="source_error.html",
+        context={
+            "active_page": "sources",
+            "error_message": message,
+        },
+        status_code=status_code,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/sources/servers")
+async def source_server_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    _, fields = await read_source_form(
+        request,
+        "register-server",
+        {"hostname", "ip_address"},
+    )
+
+    try:
+        body = ServerCreate(
+            hostname=fields["hostname"],
+            ip_address=fields["ip_address"].strip() or None,
+        )
+    except ValidationError:
+        return source_registration_error(
+            request, "Введите имя сервера и корректный IP-адрес без маски подсети."
+        )
+
+    try:
+        server_id = await run_in_threadpool(
+            save_source_registration,
+            db,
+            register_server,
+            body,
+        )
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+
+        return source_registration_error(
+            request,
+            "Сервер с таким именем уже существует или возник конфликт данных.",
+            409,
+        )
+
+    return RedirectResponse(
+        f"/ui/sources/manage?server_id={server_id}",
+        status_code=303,
+    )
+
+
+@router.post("/sources/agents")
+async def source_agent_submit(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    _, fields = await read_source_form(
+        request,
+        "register-agent",
+        {"server_id", "name", "version"},
+    )
+
+    try:
+        body = AgentCreate(
+            server_id=fields["server_id"],
+            name=fields["name"],
+            version=fields["version"].strip() or None,
+        )
+    except ValidationError:
+        return source_registration_error(
+            request, "Проверьте выбранный сервер, имя и версию агента."
+        )
+
+    try:
+        agent_id = await run_in_threadpool(
+            save_source_registration,
+            db,
+            register_agent,
+            body,
+        )
+    except HTTPException as error:
+        if error.status_code != 409:
+            raise
+
+        return source_registration_error(
+            request,
+            "Не удалось зарегистрировать агента. Проверьте выбранный сервер.",
+            409,
+        )
+
+    return RedirectResponse(
+        f"/ui/sources/agents/{agent_id}",
+        status_code=303,
+    )
+
+
+@router.get("/sources/agents/{agent_id}")
+def source_agent_page(
+    agent_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    settings()
+    token = request.cookies.get(COOKIE, "")
+
+    if sessions.get(token, 0) <= monotonic():
+        return RedirectResponse("/ui/login", status_code=303)
+
+    agent = db.get(Agent, agent_id)
+
+    if agent is None:
+        raise HTTPException(404, "Агент не найден")
+
+    server = db.get(Server, agent.server_id)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="source_agent.html",
+        context={
+            "active_page": "sources",
+            "agent": {
+                "id": agent.id,
+                "name": agent.name,
+                "version": agent.version,
+                "is_active": agent.is_active,
+                "last_seen_at": agent.last_seen_at,
+                "has_token": agent.token_hash is not None,
+                "hostname": server.hostname,
+                "ip_address": server.ip_address,
+            },
+            "state_csrf": source_form_csrf(
+                token, f"state:{agent_id}"
+            ),
+            "token_csrf": source_form_csrf(
+                token, f"token:{agent_id}"
+            ),
+            "revision": source_token_revision(
+                token, agent_id, agent.token_hash
+            ),
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/sources/agents/{agent_id}/state")
+async def source_state_submit(
+    agent_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    _, fields = await read_source_form(
+        request,
+        f"state:{agent_id}",
+        {"enabled", "confirm"},
+    )
+
+    if (
+        fields["enabled"] not in {"true", "false"}
+        or fields["confirm"] != "yes"
+    ):
+        raise HTTPException(422, "Подтвердите действие")
+
+    await run_in_threadpool(
+        save_source_state,
+        db,
+        agent_id,
+        fields["enabled"] == "true",
+    )
+
+    return RedirectResponse(
+        f"/ui/sources/agents/{agent_id}",
+        status_code=303,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/sources/agents/{agent_id}/token")
+async def source_token_submit(
+    agent_id: UUID,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    session_token, fields = await read_source_form(
+        request,
+        f"token:{agent_id}",
+        {"confirm", "revision"},
+    )
+
+    if fields["confirm"] != "yes":
+        raise HTTPException(422, "Подтвердите действие")
+
+    token = await run_in_threadpool(
+        issue_source_token,
+        db,
+        agent_id,
+        session_token,
+        fields["revision"],
+    )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="source_token.html",
+        context={
+            "active_page": "sources",
+            "agent_id": agent_id,
+            "issued_token": token,
+        },
+        headers={
+            "Cache-Control": "no-store, private",
+            "Referrer-Policy": "no-referrer",
+        },
     )

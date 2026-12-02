@@ -32,6 +32,11 @@
         </div>
 
         <div class="dash-refresh">
+            <a href="/ui/sources/manage"
+               class="explorer-primary">
+                Регистрация источников
+            </a>
+
 
             <span class="dash-refresh-label">
                 Последнее обновление, UTC
@@ -303,6 +308,14 @@
                                href="/ui/events?server={{ source.hostname | urlencode }}&amp;period=24h">
                                 События
                             </a>
+
+                            {% if source.agent_id %}
+                            <a class="explorer-open"
+                               href="/ui/sources/agents/{{ source.agent_id }}">
+                                Управление
+                            </a>
+                            {% endif %}
+
 
                         </td>
 

@@ -3485,3 +3485,108 @@ body.login-screen {
         grid-template-columns: 1fr;
     }
 }
+
+/* Agent management */
+
+.agent-management {
+    display: grid;
+    gap: 24px;
+}
+
+.agent-manage-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+}
+
+.agent-management .dash-panel {
+    min-width: 0;
+}
+
+.agent-management .dash-panel h2 {
+    margin-top: 0;
+}
+
+.agent-form {
+    display: grid;
+    gap: 16px;
+    margin-top: 22px;
+}
+
+.agent-form label {
+    color: #a4bad0;
+}
+
+.agent-form input:not([type="checkbox"]):not([type="hidden"]),
+.agent-form select,
+.agent-form textarea {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 14px;
+    border: 1px solid #2a4057;
+    border-radius: 10px;
+    background: #101725;
+    color: #edf4ff;
+    font: inherit;
+}
+
+.agent-form input:focus,
+.agent-form select:focus,
+.agent-form textarea:focus {
+    outline: 1px solid #20c9b8;
+}
+
+.agent-form textarea {
+    font-family: monospace;
+    overflow-wrap: anywhere;
+    resize: vertical;
+}
+
+.agent-form .agent-confirm {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.agent-confirm input {
+    width: 18px;
+    height: 18px;
+    accent-color: #20c9b8;
+}
+
+.agent-form button,
+.agent-form a {
+    justify-self: start;
+    cursor: pointer;
+}
+
+.agent-information {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) 2fr;
+    gap: 16px;
+    margin: 24px 0;
+}
+
+.agent-information dt {
+    color: #91a9c1;
+}
+
+.agent-information dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.sources-table .explorer-open {
+    margin: 4px 0;
+}
+
+@media (max-width: 850px) {
+    .agent-manage-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .agent-information {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+}

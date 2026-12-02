@@ -1,5 +1,10 @@
-import hashlib
-import secrets
+from app.agent_management import (
+    register_server,
+    register_agent,
+    get_agent_for_update,
+    apply_agent_state,
+    rotate_agent_token,
+)
 
 from pydantic import AwareDatetime
 from app.schemas import AgentTokenRead, Severity, IPAddress
@@ -74,8 +79,18 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema, *, 
                 if field in data:
                     data[field] = redact_secrets(data[field])
 
-        record = model(**data)
-        db.add(record)
+        if model is Server:
+            record = register_server(
+                db, body, actor="api_admin"
+            )
+        elif model is Agent:
+            record = register_agent(
+                db, body, actor="api_admin"
+            )
+        else:
+            record = model(**data)
+            db.add(record)
+
         commit(db)
         db.refresh(record)
         return record
@@ -120,7 +135,11 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema, *, 
         body: patch_schema,
         db: Session = Depends(get_db),
     ):
-        record = get_record(db, model, record_id)
+        record = (
+            get_agent_for_update(db, record_id)
+            if model is Agent
+            else get_record(db, model, record_id)
+        )
         changes = body.model_dump(exclude_unset=True)
 
         if model is Event:
@@ -136,7 +155,12 @@ def register_crud(resource, model, create_schema, patch_schema, read_schema, *, 
                 )
 
         for field, value in changes.items():
-            setattr(record, field, value)
+            if model is Agent and field == "is_active":
+                apply_agent_state(
+                    db, record, value, actor="api_admin"
+                )
+            else:
+                setattr(record, field, value)
 
         commit(db)
         db.refresh(record)
@@ -238,26 +262,18 @@ def issue_agent_token(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    agent = get_record(db, Agent, agent_id)
-
-    if not agent.is_active:
-        raise HTTPException(
-            status_code=409,
-            detail="Agent is disabled",
-        )
-
-    token = "siem_agent_" + secrets.token_urlsafe(32)
-    agent.token_hash = hashlib.sha256(
-        token.encode("utf-8")
-    ).hexdigest()
-
+    token = rotate_agent_token(
+        db, agent_id, actor="api_admin"
+    )
     commit(db)
 
     response.headers["Cache-Control"] = "no-store"
+
     return {
-        "agent_id": agent.id,
+        "agent_id": agent_id,
         "token": token,
     }
+
 
 @router.get(
     "/alerts",

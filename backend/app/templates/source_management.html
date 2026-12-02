@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+
+{% block title %}Управление источниками{% endblock %}
+{% block page_title %}Управление источниками{% endblock %}
+
+{% block content %}
+<div class="agent-management">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">AGENT MANAGEMENT</div>
+            <h2>Регистрация инфраструктуры</h2>
+            <p>Подключение новых серверов и сборщиков событий.</p>
+        </div>
+        <a class="explorer-secondary" href="/ui/sources">
+            Вернуться к источникам
+        </a>
+    </section>
+
+    <div class="agent-manage-grid">
+
+        <section class="dash-panel">
+            <h2>Новый сервер</h2>
+            <p>Зарегистрируйте узел, с которого будут поступать события.</p>
+
+            <form class="agent-form"
+                  method="post" action="/ui/sources/servers">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ server_csrf }}">
+
+                <label for="hostname">Имя сервера</label>
+                <input id="hostname" name="hostname"
+                       maxlength="255" required
+                       placeholder="linux03">
+
+                <label for="ip-address">IP-адрес</label>
+                <input id="ip-address" name="ip_address"
+                       maxlength="45" placeholder="192.168.56.106">
+
+                <button class="explorer-primary" type="submit">
+                    Зарегистрировать сервер
+                </button>
+
+            </form>
+        </section>
+
+        <section class="dash-panel">
+            <h2>Новый агент</h2>
+            <p>Создайте индивидуальный сборщик для выбранного сервера.</p>
+
+            {% if servers %}
+            <form class="agent-form"
+                  method="post" action="/ui/sources/agents">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ agent_csrf }}">
+
+                <label for="server-id">Сервер</label>
+                <select id="server-id" name="server_id" required>
+                    {% for server in servers %}
+                    <option value="{{ server.id }}"
+                        {% if server.id == selected_server_id %}selected{% endif %}>
+                        {{ server.hostname }}
+                        ({{ server.ip_address or "без IP" }})
+                    </option>
+                    {% endfor %}
+                </select>
+
+                <label for="agent-name">Имя агента</label>
+                <input id="agent-name" name="name"
+                       maxlength="100" required
+                       placeholder="linux03-journald-agent">
+
+                <label for="agent-version">Версия</label>
+                <input id="agent-version" name="version"
+                       maxlength="50" placeholder="1.0.0">
+
+                <button class="explorer-primary" type="submit">
+                    Зарегистрировать агента
+                </button>
+
+            </form>
+            {% else %}
+            <p>Сначала зарегистрируйте сервер.</p>
+            {% endif %}
+
+        </section>
+    </div>
+
+    <div class="source-monitoring-note">
+        <strong>Безопасное подключение</strong>
+        <p>Регистрация создаёт запись в SIEM.
+            Для доставки событий необходимо отдельно установить
+            и настроить сборщик с индивидуальным токеном.</p>
+    </div>
+
+</div>
+{% endblock %}

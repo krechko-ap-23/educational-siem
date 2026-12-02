@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block title %}Ошибка регистрации{% endblock %}
+{% block page_title %}Регистрация источников{% endblock %}
+
+{% block content %}
+<div class="agent-management">
+    <section class="dash-panel">
+        <div class="dash-eyebrow">AGENT MANAGEMENT</div>
+        <h2>Не удалось зарегистрировать источник</h2>
+
+        <span class="source-state disabled">
+            Проверьте данные
+        </span>
+
+        <p>{{ error_message }}</p>
+
+        <a class="explorer-primary"
+           href="/ui/sources/manage">
+            Вернуться к регистрации
+        </a>
+    </section>
+</div>
+{% endblock %}

@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}Карточка агента{% endblock %}
+{% block page_title %}Управление агентом{% endblock %}
+
+{% block content %}
+<div class="agent-management">
+
+    <section class="dash-intro">
+        <div>
+            <div class="dash-eyebrow">AGENT CONTROL</div>
+            <h2>{{ agent.name }}</h2>
+            <p>{{ agent.hostname }} · {{ agent.ip_address or "—" }}</p>
+        </div>
+        <a class="explorer-secondary" href="/ui/sources">
+            Вернуться к источникам
+        </a>
+    </section>
+
+    <section class="dash-panel">
+        <span class="source-state {{ 'recent' if agent.is_active else 'disabled' }}">
+            {{ "Включён" if agent.is_active else "Отключён" }}
+        </span>
+
+        <dl class="agent-information">
+            <dt>Идентификатор агента</dt>
+            <dd>{{ agent.id }}</dd>
+
+            <dt>Версия сборщика</dt>
+            <dd>{{ agent.version or "—" }}</dd>
+
+            <dt>Последняя связь</dt>
+            <dd>{{ agent.last_seen_at or "Нет данных" }}</dd>
+
+            <dt>Токен подключения</dt>
+            <dd>{{ "Выпущен" if agent.has_token else "Не выпущен" }}</dd>
+        </dl>
+
+        <a class="explorer-secondary"
+           href="/ui/events?server={{ agent.hostname | urlencode }}">
+            События сервера
+        </a>
+    </section>
+
+    <div class="agent-manage-grid">
+
+        <section class="dash-panel">
+            <h2>Приём событий</h2>
+
+            <p>Отключение блокирует новые запросы,
+                проходящие аутентификацию агента.
+                Ранее полученные события сохраняются.</p>
+
+            <form class="agent-form" method="post"
+                  action="/ui/sources/agents/{{ agent.id }}/state">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ state_csrf }}">
+
+                <input type="hidden" name="enabled"
+                       value="{{ 'false' if agent.is_active else 'true' }}">
+
+                <label class="agent-confirm">
+                    <input type="checkbox" name="confirm"
+                           value="yes" required>
+                    Подтверждаю изменение состояния
+                </label>
+
+                <button class="explorer-secondary" type="submit">
+                    {{ "Отключить агента" if agent.is_active else "Включить агента" }}
+                </button>
+            </form>
+        </section>
+
+        <section class="dash-panel">
+            <h2>Токен подключения</h2>
+
+            <p>
+                {% if agent.has_token %}
+                Замена делает прежний токен недействительным.
+                Потребуется обновить учётные данные сборщика.
+                {% else %}
+                Выпустите индивидуальный токен для подключения.
+                {% endif %}
+            </p>
+
+            {% if agent.is_active %}
+            <form class="agent-form" method="post"
+                  action="/ui/sources/agents/{{ agent.id }}/token">
+
+                <input type="hidden" name="csrf_token"
+                       value="{{ token_csrf }}">
+
+                <input type="hidden" name="revision"
+                       value="{{ revision }}">
+
+                <label class="agent-confirm">
+                    <input type="checkbox" name="confirm"
+                           value="yes" required>
+                    Подтверждаю выпуск токена
+                </label>
+
+                <button class="explorer-primary" type="submit">
+                    {{ "Заменить токен" if agent.has_token else "Выпустить токен" }}
+                </button>
+            </form>
+            {% else %}
+            <p>Для выпуска токена включите агента.</p>
+            {% endif %}
+        </section>
+
+    </div>
+
+</div>
+{% endblock %}

@@ -112,6 +112,8 @@
             "previous_window_seconds": "Предыдущее окно (сек.)",
             "new_window_seconds": "Новое окно (сек.)",
             "reset": "Восстановление исходных параметров",
+            "server_id": "Идентификатор сервера",
+            "replaced": "Замена прежнего токена",
             "previous_enabled": "Предыдущее состояние",
             "new_enabled": "Новое состояние",
             "previous_status": "Предыдущий статус",
@@ -170,6 +172,12 @@
                             {% if item.target_id and item.outcome == "success" %}
                                 {% if item.target_type == "alert" %}
                                 <a href="/ui/alerts/{{ item.target_id }}">Инцидент</a>
+                                {% elif item.target_type == "agent" %}
+                                <a href="/ui/sources/agents/{{ item.target_id }}">Агент</a>
+                                <small>{{ item.target_id }}</small>
+                                {% elif item.target_type == "server" %}
+                                <a href="/ui/sources/manage?server_id={{ item.target_id }}">Сервер</a>
+                                <small>{{ item.target_id }}</small>
                                 {% elif item.target_type == "lab_run" %}
                                 <a href="/ui/lab/runs/{{ item.target_id }}">Эксперимент</a>
                                 {% else %}
@@ -188,7 +196,7 @@
                                         {{ "PASS" if value else "FAIL" }}
                                     {% elif key in ("previous_enabled", "new_enabled") %}
                                         {{ "Включено" if value else "Отключено" }}
-                                    {% elif key == "reset" %}
+                                    {% elif key in ("reset", "replaced") %}
                                         {{ "Да" if value else "Нет" }}
                                     {% elif value is string %}
                                         {{ detail_values.get(value, value) }}

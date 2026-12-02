@@ -5,6 +5,13 @@ from app.models import AuditLog
 
 
 AUDIT_ACTIONS = {
+    "server.register": ("server", set()),
+    "agent.register": ("agent", {"server_id"}),
+    "agent.state": (
+        "agent",
+        {"previous_enabled", "new_enabled"},
+    ),
+    "agent.token": ("agent", {"replaced"}),
     "rule.parameters": (
         "rule",
         {
@@ -55,7 +62,7 @@ def append_audit(
     if outcome not in AUDIT_OUTCOMES:
         raise ValueError("Invalid audit outcome")
 
-    if actor not in {"operator", "anonymous"}:
+    if actor not in {"operator", "anonymous", "api_admin"}:
         raise ValueError("Unknown audit actor")
 
     target_type, allowed_fields = AUDIT_ACTIONS[action]
