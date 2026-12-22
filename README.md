@@ -102,8 +102,8 @@
 
 ## Требования
 
-- Linux или Ubuntu в WSL2.
-- Docker Engine или Docker Desktop.
+- Операционная система Linux (рекомендуется Ubuntu).
+- Docker Engine.
 - Docker Compose v2 или совместимая более новая версия.
 - Python 3, Bash, curl, OpenSSL, Git.
 - Доступ к репозиториям образов и пакетов при первой сборке.

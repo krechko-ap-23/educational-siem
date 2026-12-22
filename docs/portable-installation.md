@@ -9,8 +9,8 @@ SIEM LAB — учебная система сбора, нормализации,
 
 ## 2. Требования
 
-- Linux или Ubuntu в WSL2.
-- Docker Engine или Docker Desktop.
+- Операционная система Linux (рекомендуется Ubuntu).
+- Docker Engine.
 - Docker Compose.
 - Python 3.
 - Bash.
